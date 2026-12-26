@@ -62,6 +62,7 @@ final class AppServices: ObservableObject {
         }
         context.feedback.onAccessFailure = context.reader.onAccessFailure
         context.preferences.onAccessFailure = context.reader.onAccessFailure
+        context.pushPreference.onAccessFailure = context.reader.onAccessFailure
         preparingReader = context
         readerPreparation = Task { [weak self] in
             await context.appState.loadCachedSummaries()
@@ -81,6 +82,7 @@ final class PilotReaderContext {
     let reader: PilotFeedReader
     let feedback: PilotFeedbackModel
     let preferences: PilotPreferencesModel
+    let pushPreference: PilotPushPreferenceModel
     let appState: AppState
     let ttsService: TTSService
     var id: UUID { session.id }
@@ -91,6 +93,7 @@ final class PilotReaderContext {
         let reader = PilotFeedReader(api: api, session: session, store: store)
         self.reader = reader
         preferences = PilotPreferencesModel(api: api, session: session)
+        pushPreference = PilotPushPreferenceModel(api: api, session: session)
         feedback = PilotFeedbackModel(api: api, session: session, store: PilotFeedbackStore(
             root: feedbackRoot ?? root.appendingPathComponent("feedback-state"), identity: session.identity.id, user: user.id))
         let cache = CacheService(directory: store.directory.appendingPathComponent("media")) { summary in
@@ -104,6 +107,7 @@ final class PilotReaderContext {
         reader.invalidate()
         feedback.invalidate()
         preferences.invalidate()
+        pushPreference.invalidate()
         appState.invalidate()
         ttsService.invalidate()
     }

@@ -194,6 +194,7 @@ final class PilotReaderIntegrationTests: XCTestCase {
         XCTAssertEqual(context.ttsService.state, .loading)
         context.invalidate()
         XCTAssertFalse(context.reader.isActive)
+        XCTAssertFalse(context.pushPreference.isActive)
         XCTAssertTrue(context.appState.summaries.isEmpty)
         XCTAssertNil(context.ttsService.currentArticleUrl)
         XCTAssertEqual(context.ttsService.state, .stopped)

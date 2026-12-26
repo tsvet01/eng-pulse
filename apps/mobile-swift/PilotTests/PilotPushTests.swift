@@ -254,4 +254,138 @@ final class PilotPushTests: XCTestCase {
         XCTAssertNil(PilotPushEnvironment.resolve(profile: nil, storeReceipt: false))
         XCTAssertEqual(PilotPushEnvironment.resolve(profile: nil, storeReceipt: true), "production")
     }
+
+    private func preferenceFixture(_ transport: any PilotTransport, authTransport: any PilotTransport = RecordingTransport([])) async throws -> (PilotPushPreferenceModel, PilotAuthClient) {
+        let auth = PilotAuthClient(configuration: .test, transport: authTransport,
+            storage: MemoryCredentials(data: try JSONEncoder().encode(testSession())))
+        let api = PilotAPIClient(configuration: .test, auth: auth, transport: transport)
+        let current = try await auth.currentSession()
+        return (PilotPushPreferenceModel(api: api, session: try XCTUnwrap(current)), auth)
+    }
+
+    func testPushPreferenceLoadsAndUpdatesOwnEngineeringMembership() async throws {
+        let transport = RecordingTransport([
+            .ok(verifiedEngineeringFeed),
+            .ok("{\"notify_push\":true}"),
+            .response(204, ""),
+            .response(204, "")
+        ])
+        let (model, _) = try await preferenceFixture(transport)
+        await model.load()
+        XCTAssertEqual(model.notifyPush, true)
+        XCTAssertNil(model.errorMessage)
+
+        await model.set(false)
+        XCTAssertEqual(model.notifyPush, false)
+        XCTAssertNil(model.errorMessage)
+
+        // Setting the already-confirmed value sends no redundant PATCH.
+        await model.set(false)
+        await model.set(true)
+        XCTAssertEqual(model.notifyPush, true)
+
+        let requests = await transport.requests
+        XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET", "PATCH", "PATCH"])
+        XCTAssertEqual(requests.map { $0.url?.path }, [
+            "/v1/feeds",
+            "/v1/feeds/33333333-3333-3333-3333-333333333333/membership",
+            "/v1/feeds/33333333-3333-3333-3333-333333333333/membership",
+            "/v1/feeds/33333333-3333-3333-3333-333333333333/membership"
+        ])
+        XCTAssertEqual(requests[2].value(forHTTPHeaderField: "Authorization"), "Bearer access-a")
+        XCTAssertEqual(try body(requests[2])["notify_push"] as? Bool, false)
+        XCTAssertEqual(try body(requests[3])["notify_push"] as? Bool, true)
+    }
+
+    func testPushPreferenceFailedSaveRemainsUnconfirmedUntilReloaded() async throws {
+        let transport = RecordingTransport([
+            .ok(verifiedEngineeringFeed),
+            .ok("{\"notify_push\":true}"),
+            .failure(URLError(.timedOut)),
+            .ok("{\"notify_push\":false}")
+        ])
+        let (model, _) = try await preferenceFixture(transport)
+        await model.load()
+        await model.set(false)
+        XCTAssertEqual(model.notifyPush, true)
+        XCTAssertNotNil(model.errorMessage)
+
+        await model.load()
+        XCTAssertEqual(model.notifyPush, false)
+        XCTAssertNil(model.errorMessage)
+    }
+
+    func testPushPreferenceRejectsMalformedPayloadAndReportsRemovedMembership() async throws {
+        let malformed = RecordingTransport([.ok(verifiedEngineeringFeed), .ok("{}")])
+        let (badModel, _) = try await preferenceFixture(malformed)
+        var accessFailures = [PilotError]()
+        badModel.onAccessFailure = { accessFailures.append($0) }
+        await badModel.load()
+        XCTAssertNil(badModel.notifyPush)
+        XCTAssertEqual(badModel.errorMessage, PilotError.invalidResponse.localizedDescription)
+        XCTAssertTrue(accessFailures.isEmpty)
+
+        let revoked = RecordingTransport([
+            .ok(verifiedEngineeringFeed),
+            .ok("{\"notify_push\":true}"),
+            .response(404, "{\"error\":\"not_found\",\"message\":\"membership\"}")
+        ])
+        let (revokedModel, _) = try await preferenceFixture(revoked)
+        revokedModel.onAccessFailure = { accessFailures.append($0) }
+        await revokedModel.load()
+        await revokedModel.set(false)
+        XCTAssertNil(revokedModel.notifyPush)
+        XCTAssertEqual(accessFailures, [.accessDenied])
+    }
+
+    func testPushPreferenceDiscardsLateResponseAfterInvalidationAndLogout() async throws {
+        let transport = PausedTransport()
+        let (model, auth) = try await preferenceFixture(transport)
+        var accessFailures = [PilotError]()
+        model.onAccessFailure = { accessFailures.append($0) }
+
+        let loading = Task { await model.load() }
+        await transport.waitForRequests(1)
+        await transport.respond(0, body: verifiedEngineeringFeed)
+        await transport.waitForRequests(2)
+        model.invalidate()
+        try await auth.signOut()
+        await transport.respond(1, body: "{\"notify_push\":true}")
+        await loading.value
+
+        XCTAssertFalse(model.isActive)
+        XCTAssertNil(model.notifyPush)
+        XCTAssertTrue(accessFailures.isEmpty)
+        await model.load()
+        await model.set(false)
+        let requests = await transport.requests
+        XCTAssertEqual(requests.count, 2)
+    }
+
+    func testPushPreferenceRefreshesExpiredTokenOnPatch() async throws {
+        let authTransport = RecordingTransport([.ok(sessionJSON(access: "rotated-token"))])
+        let transport = RecordingTransport([
+            .ok(verifiedEngineeringFeed),
+            .ok("{\"notify_push\":true}"),
+            .response(401, "{}"),
+            .response(204, "")
+        ])
+        let (model, _) = try await preferenceFixture(transport, authTransport: authTransport)
+        await model.load()
+        await model.set(false)
+        XCTAssertEqual(model.notifyPush, false)
+        XCTAssertNil(model.errorMessage)
+        let requests = await transport.requests
+        XCTAssertEqual(requests.last?.httpMethod, "PATCH")
+        XCTAssertEqual(requests.last?.value(forHTTPHeaderField: "Authorization"), "Bearer rotated-token")
+    }
+
+    func testPushPreferenceCancellationDoesNotReportError() async throws {
+        let transport = RecordingTransport([.failure(URLError(.cancelled))])
+        let (model, _) = try await preferenceFixture(transport)
+        await model.load()
+        XCTAssertNil(model.notifyPush)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertTrue(model.isActive)
+    }
 }

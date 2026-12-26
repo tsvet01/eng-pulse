@@ -7,16 +7,37 @@ final class PilotAPITests: XCTestCase {
     func testEmptyMutationSuccessDoesNotMakeEmptyReadsValid() async throws {
         let auth = PilotAuthClient(configuration: .test, transport: RecordingTransport([]),
             storage: MemoryCredentials(data: try JSONEncoder().encode(testSession())))
-        let transport = RecordingTransport([.response(204, ""), .response(204, ""), .response(204, "")])
+        let transport = RecordingTransport([.response(204, ""), .response(204, ""), .response(204, ""), .response(204, "")])
         let api = PilotAPIClient(configuration: .test, auth: auth, transport: transport)
         let current = try await auth.currentSession()
         let session = try XCTUnwrap(current)
         let saved = try await api.request(path: "briefs/engineering/2026-10-18/feedback", method: "PUT", session: session)
         XCTAssertTrue(saved.isEmpty)
+        let patched = try await api.request(path: "feeds/33333333-3333-3333-3333-333333333333/membership", method: "PATCH", session: session)
+        XCTAssertTrue(patched.isEmpty)
         let cleared = try await api.request(path: "briefs/engineering/2026-10-18/feedback/brief", method: "DELETE", session: session)
         XCTAssertTrue(cleared.isEmpty)
         do { _ = try await api.request(path: "me", session: session); XCTFail("Empty reads must be rejected") }
         catch { XCTAssertEqual(error as? PilotError, .invalidResponse) }
+    }
+
+    func testMissingMembershipNotFoundMapsToAccessDeniedWithoutAffectingOther404s() async throws {
+        let auth = PilotAuthClient(configuration: .test, transport: RecordingTransport([]),
+            storage: MemoryCredentials(data: try JSONEncoder().encode(testSession())))
+        let transport = RecordingTransport([
+            .response(404, "{\"error\":\"not_found\",\"message\":\"membership\"}"),
+            .response(404, "{\"error\":\"not_found\",\"message\":\"feed\"}"),
+            .response(404, "{}")
+        ])
+        let api = PilotAPIClient(configuration: .test, auth: auth, transport: transport)
+        let current = try await auth.currentSession()
+        let session = try XCTUnwrap(current)
+        do { _ = try await api.request(path: "feeds/33333333-3333-3333-3333-333333333333/membership", session: session); XCTFail("Missing membership must deny access") }
+        catch { XCTAssertEqual(error as? PilotError, .accessDenied) }
+        for _ in 0..<2 {
+            do { _ = try await api.request(path: "feeds/33333333-3333-3333-3333-333333333333/membership", session: session); XCTFail("Other 404s must remain invalidResponse") }
+            catch { XCTAssertEqual(error as? PilotError, .invalidResponse) }
+        }
     }
 
     func testFeedbackConflictIsNotAnAccountIdentityCollision() async throws {

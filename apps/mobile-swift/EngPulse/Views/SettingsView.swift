@@ -122,7 +122,9 @@ struct SettingsView: View {
 
                 } else if let model = AppServices.shared.pilotAccountModel,
                           case .admitted(_, let user) = model.phase {
-                    if let push = model.push { PilotPushSettings(model: push) }
+                    if let push = model.push {
+                        PilotPushSettings(model: push, preference: AppServices.shared.pilotReader?.pushPreference)
+                    }
                     SettingsSection(title: "Account", icon: "person.crop.circle") {
                         Text(user.email).font(.subheadline)
                         Button("Sign out", role: .destructive) { Task { await model.signOut() } }
@@ -246,17 +248,66 @@ struct SettingsView: View {
     }
 }
 
+private struct PilotPushPreferenceControl: View {
+    @ObservedObject var model: PilotPushPreferenceModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let enabled = model.notifyPush {
+                Toggle("Daily brief alerts", isOn: Binding(
+                    get: { enabled },
+                    set: { next in Task { await model.set(next) } }
+                ))
+                .tint(.accentColor)
+                .disabled(model.isBusy || !model.isActive)
+                .accessibilityIdentifier("pilot.push.preference")
+
+                Text("Applies to your account across registered iOS devices.")
+                    .font(.caption)
+                    .foregroundStyle(Color.onSurfaceVariant)
+            } else if model.errorMessage == nil {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Loading daily alert preference…")
+                        .foregroundStyle(Color.onSurfaceVariant)
+                }
+            }
+
+            if let message = model.errorMessage {
+                HStack(alignment: .top, spacing: 8) {
+                    Text(message)
+                        .font(.caption)
+                        .foregroundStyle(Color.tertiaryAccent)
+                        .accessibilityIdentifier("pilot.push.preference.error")
+                    Spacer(minLength: 8)
+                    Button("Retry") { Task { await model.load() } }
+                        .font(.caption.weight(.medium))
+                        .disabled(model.isBusy || !model.isActive)
+                        .accessibilityIdentifier("pilot.push.preference.retry")
+                }
+            }
+        }
+        .task { await model.load() }
+    }
+}
+
 private struct PilotPushSettings: View {
     @ObservedObject var model: PilotPushModel
+    let preference: PilotPushPreferenceModel?
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         SettingsSection(title: "Push notifications", icon: "bell") {
+            if let preference {
+                PilotPushPreferenceControl(model: preference)
+                    .id(ObjectIdentifier(preference))
+                Divider()
+            }
             switch model.status {
             case .unavailable:
                 Text("Connect to verify your pilot access before registering this iPhone.")
             case .off:
-                Text("Receive pilot notifications on this iPhone. Registration does not change your daily delivery preferences.")
+                Text("Register this iPhone to receive daily brief alerts when enabled above.")
                 registerButton
             case .connecting:
                 Text("Connecting this iPhone…")
