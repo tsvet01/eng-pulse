@@ -483,8 +483,8 @@ async fn fetch_latest_pub_date(
 /// Feeds can be huge; the yes/no gate only needs a small sample.
 const MAX_RELEVANCE_SAMPLE_BYTES: usize = 4096;
 
-/// A cheap model is enough for a yes/no gate.
-const RELEVANCE_MODEL: &str = "claude-haiku-4-5";
+/// A fast model is enough for a yes/no gate.
+const RELEVANCE_MODEL: &str = "claude-sonnet-5-6";
 
 fn relevance_llm_options() -> LlmOptions {
     LlmOptions {
@@ -557,10 +557,10 @@ mod tests {
     use chrono::Datelike;
 
     #[test]
-    fn test_relevance_gate_uses_cheap_model() {
+    fn test_relevance_gate_uses_fast_model() {
         let options = relevance_llm_options();
         assert_eq!(options.model.as_deref(), Some(RELEVANCE_MODEL));
-        assert_eq!(RELEVANCE_MODEL, "claude-haiku-4-5");
+        assert_eq!(RELEVANCE_MODEL, "claude-sonnet-5-6");
     }
 
     #[test]
