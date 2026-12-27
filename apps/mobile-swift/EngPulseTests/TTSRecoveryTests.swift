@@ -248,6 +248,19 @@ final class TTSRecoveryTests: XCTestCase {
         return result
     }
 
+    func testCloudTTSSendsIOSBundleIdentifierHeader() async {
+        let request = expectRequest()
+        service.startSpeaking("Article A", articleUrl: "fixture:bundle-header", articleTitle: "A")
+        await fulfillment(of: [request], timeout: 2)
+        let sent = transport.request(0).request
+        XCTAssertEqual(sent.value(forHTTPHeaderField: "x-goog-api-key"), "fixture-key")
+        XCTAssertEqual(sent.value(forHTTPHeaderField: "X-Ios-Bundle-Identifier"), Bundle.main.bundleIdentifier)
+        XCTAssertFalse((Bundle.main.bundleIdentifier ?? "").isEmpty)
+        let playing = expectPlaying()
+        transport.request(0).succeed()
+        await fulfillment(of: [playing], timeout: 2)
+    }
+
     private func expectPlaying() -> XCTestExpectation {
         let result = expectation(description: "Playback starts")
         service.$state.filter { $0 == .playing }.prefix(1).sink { _ in result.fulfill() }.store(in: &observations)
