@@ -16,13 +16,13 @@ const MAX_RETRY_ELAPSED_SECS: u64 = 120;
 pub const DEFAULT_BUCKET: &str = "tsvet01-agent-brain";
 
 /// Default Gemini model (available, unused by the pipeline today)
-pub const DEFAULT_GEMINI_MODEL: &str = "gemini-3.1-pro-preview";
+pub const DEFAULT_GEMINI_MODEL: &str = "gemini-4-neon";
 
 /// Default OpenAI model (the judge)
-pub const DEFAULT_OPENAI_MODEL: &str = "gpt-6-astra";
+pub const DEFAULT_OPENAI_MODEL: &str = "gpt-6.3-astra";
 
 /// Default Claude model to use
-pub const DEFAULT_CLAUDE_MODEL: &str = "claude-opus-5-5";
+pub const DEFAULT_CLAUDE_MODEL: &str = "claude-opus-5-6";
 
 /// Supported LLM providers
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -105,7 +105,7 @@ pub struct LlmOptions {
     /// `max_completion_tokens` (omitted when None). Thinking/reasoning tokens
     /// count against it on both, so callers expecting reasoning should raise it.
     pub max_tokens: Option<u32>,
-    /// OpenAI `reasoning_effort` (`low|medium|high|xhigh|max`). Claude is pinned to `high`.
+    /// OpenAI `reasoning_effort` (`low|medium|high|xhigh`). Claude is pinned to `high`.
     pub effort: Option<String>,
 }
 
@@ -424,7 +424,7 @@ struct OpenAIMessage {
     content: String,
 }
 
-/// Chat Completions body. `temperature`/`top_p` are never sent: gpt-6-astra
+/// Chat Completions body. `temperature`/`top_p` are never sent: gpt-6.3-astra
 /// rejects them; reasoning is steered with `reasoning_effort` instead.
 #[derive(Serialize, Debug)]
 struct OpenAIRequest {
@@ -641,8 +641,8 @@ pub async fn call_claude_with_retry(
 
 /// Build a Claude API request body. `temperature` is never sent: Opus 4.7+
 /// rejects it with a 400 invalid_request_error. Effort is pinned to `high`
-/// (Opus 5.5 defaults to `medium`). With a schema, the reply is JSON text
-/// constrained by `output_config.format`; Opus 5.5 rejects forced tool use.
+/// (Opus 5.5+ defaults to `medium`). With a schema, the reply is JSON text
+/// constrained by `output_config.format`; Opus 5.5+ rejects forced tool use.
 fn build_claude_request(
     model: String,
     text: String,
@@ -736,6 +736,21 @@ async fn call_claude(
             output_tokens = usage.output_tokens,
             "LLM usage"
         );
+    }
+
+    // Claude 5.6 stops with `schema_enforcement_failed` when a structured reply
+    // could not satisfy the schema; discard it so callers never parse partial output.
+    if resp.stop_reason.as_deref() == Some("schema_enforcement_failed") {
+        let body = resp
+            .content
+            .as_deref()
+            .and_then(first_text_block)
+            .unwrap_or_default()
+            .to_string();
+        return Err(Box::new(SchemaMismatch {
+            detail: "Claude stop_reason=schema_enforcement_failed".to_string(),
+            body,
+        }));
     }
 
     // A refusal may carry partial text that does not match the schema.
@@ -1277,14 +1292,14 @@ mod tests {
     #[test]
     fn test_openai_request_serialization() {
         let request = build_openai_request(
-            "gpt-6-astra".to_string(),
+            "gpt-6.3-astra".to_string(),
             "Hello, OpenAI!".to_string(),
             &LlmOptions::default(),
             None,
         );
 
         let json: serde_json::Value = serde_json::to_value(&request).unwrap();
-        assert_eq!(json["model"], "gpt-6-astra");
+        assert_eq!(json["model"], "gpt-6.3-astra");
         assert_eq!(json["messages"][0]["role"], "user");
         assert_eq!(json["messages"][0]["content"], "Hello, OpenAI!");
         // Optional knobs are omitted when unset; temperature is never sent.
@@ -1303,8 +1318,12 @@ mod tests {
             max_tokens: Some(8000),
             ..Default::default()
         };
-        let request =
-            build_openai_request("gpt-6-astra".to_string(), "Hi".to_string(), &options, None);
+        let request = build_openai_request(
+            "gpt-6.3-astra".to_string(),
+            "Hi".to_string(),
+            &options,
+            None,
+        );
 
         let json: serde_json::Value = serde_json::to_value(&request).unwrap();
         assert_eq!(json["messages"][0]["role"], "system");
@@ -1422,7 +1441,7 @@ mod tests {
             ..Default::default()
         };
         let request = build_claude_request(
-            "claude-opus-5-5".to_string(),
+            "claude-opus-5-6".to_string(),
             "Hi".to_string(),
             &options,
             None,
@@ -1523,7 +1542,7 @@ mod tests {
     fn test_openai_request_with_schema_sets_strict_response_format() {
         let schema = output_schema_for::<Pick>();
         let request = build_openai_request(
-            "gpt-6-astra".to_string(),
+            "gpt-6.3-astra".to_string(),
             "Hi".to_string(),
             &LlmOptions::default(),
             Some(&schema),
@@ -1542,7 +1561,7 @@ mod tests {
     fn test_claude_request_with_schema_uses_json_outputs() {
         let schema = output_schema_for::<Pick>();
         let request = build_claude_request(
-            "claude-opus-5-5".to_string(),
+            "claude-opus-5-6".to_string(),
             "Hi".to_string(),
             &LlmOptions::default(),
             Some(&schema),
@@ -1671,6 +1690,43 @@ mod tests {
         );
         let body: serde_json::Value = serde_json::from_str(&typed.json).unwrap();
         assert_eq!(body["index"], 4);
+    }
+
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn test_call_llm_typed_claude_schema_enforcement_failed_is_schema_mismatch() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/messages"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "content": [{"type": "text", "text": "{\"index\": 4, \"reason\": null}"}],
+                "stop_reason": "schema_enforcement_failed"
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        unsafe { std::env::set_var("CLAUDE_BASE_URL", server.uri()) };
+        let result = call_llm_typed::<Pick>(
+            &reqwest::Client::new(),
+            LlmProvider::Claude,
+            "key",
+            "hi".to_string(),
+            &opts_with_model("claude-opus-5-6"),
+        )
+        .await;
+        unsafe { std::env::remove_var("CLAUDE_BASE_URL") };
+
+        let err = result.unwrap_err();
+        assert!(is_schema_mismatch(err.as_ref()), "{err}");
+        assert!(
+            err.to_string().contains("schema_enforcement_failed"),
+            "{err}"
+        );
+        assert_eq!(server.received_requests().await.unwrap().len(), 1);
     }
 
     #[tokio::test]

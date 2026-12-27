@@ -226,7 +226,7 @@ async fn english_title(
 // --- Configuration Constants ---
 const HTTP_TIMEOUT_SECS: u64 = 60;
 const BRIEF_HTTP_TIMEOUT_SECS: u64 = 180;
-const BRIEF_MODEL: &str = "gpt-6-astra";
+const BRIEF_MODEL: &str = "gpt-6.3-astra";
 const MAX_ARTICLE_CHARS: usize = 50_000;
 /// Minimum extracted content length to attempt summarization.
 /// Pages below this threshold are likely JS-rendered SPAs or paywalled.
@@ -1277,8 +1277,8 @@ mod tests {
     fn test_shadow_model_reads_env() {
         // Pure precedence check via the helper's inner fn.
         assert_eq!(
-            shadow_model_from(Some("claude-opus-5-5".to_string())),
-            Some("claude-opus-5-5".to_string())
+            shadow_model_from(Some("claude-opus-5-6".to_string())),
+            Some("claude-opus-5-6".to_string())
         );
         assert_eq!(shadow_model_from(Some(String::new())), None); // empty = off
         assert_eq!(shadow_model_from(None), None);
@@ -1770,7 +1770,7 @@ mod tests {
         unsafe {
             std::env::set_var("CLAUDE_BASE_URL", mock_server.uri());
             std::env::set_var("OPENAI_BASE_URL", mock_server.uri());
-            std::env::set_var("SHADOW_MODEL", "claude-opus-5-5");
+            std::env::set_var("SHADOW_MODEL", "claude-opus-5-6");
         }
 
         let result = run_smoke(&reqwest::Client::new(), &test_keys()).await;
@@ -1828,7 +1828,7 @@ mod tests {
                 .unwrap(),
             "Bearer test-openai-key"
         );
-        assert_eq!(bodies[2]["model"], "gpt-6-astra");
+        assert_eq!(bodies[2]["model"], "gpt-6.3-astra");
         assert_eq!(bodies[2]["reasoning_effort"], "high");
         assert_eq!(bodies[2]["max_completion_tokens"], 16000);
         assert!(bodies[2].get("temperature").is_none());
