@@ -20,9 +20,11 @@ actor CloudTTSService {
 
     private let session: URLSession
     private let apiKey: String
+    private let bundleIdentifier: String?
 
-    init(apiKey: String, session: URLSession? = nil) {
+    init(apiKey: String, bundleIdentifier: String? = Bundle.main.bundleIdentifier, session: URLSession? = nil) {
         self.apiKey = apiKey
+        self.bundleIdentifier = bundleIdentifier
         if let session = session {
             self.session = session
         } else {
@@ -182,6 +184,9 @@ actor CloudTTSService {
         urlRequest.httpMethod = "POST"
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         urlRequest.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+        if let bundleIdentifier, !bundleIdentifier.isEmpty {
+            urlRequest.setValue(bundleIdentifier, forHTTPHeaderField: "X-Ios-Bundle-Identifier")
+        }
         urlRequest.httpBody = try JSONEncoder().encode(request)
 
         let (data, response) = try await session.data(for: urlRequest)
