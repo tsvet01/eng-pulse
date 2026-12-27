@@ -273,3 +273,104 @@ final class PilotPushModel: ObservableObject {
         }
     }
 }
+
+extension PilotAPIClient {
+    func pushPreference(feedID: UUID, session: PilotSession) async throws -> Bool {
+        struct Preference: Decodable { let notify_push: Bool }
+        let data = try await request(path: "feeds/\(feedID.uuidString.lowercased())/membership", session: session)
+        guard let decoded = try? JSONDecoder().decode(Preference.self, from: data) else {
+            throw PilotError.invalidResponse
+        }
+        return decoded.notify_push
+    }
+
+    func setPushPreference(_ enabled: Bool, feedID: UUID, session: PilotSession) async throws {
+        struct Update: Encodable { let notify_push: Bool }
+        let body = try JSONEncoder().encode(Update(notify_push: enabled))
+        _ = try await request(
+            path: "feeds/\(feedID.uuidString.lowercased())/membership",
+            method: "PATCH",
+            body: body,
+            session: session
+        )
+    }
+}
+
+@MainActor
+final class PilotPushPreferenceModel: ObservableObject {
+    @Published private(set) var notifyPush: Bool?
+    @Published private(set) var isBusy = false
+    @Published private(set) var errorMessage: String?
+    private(set) var isActive = true
+    var onAccessFailure: ((PilotError) async -> Void)?
+
+    private var feedID: UUID?
+    private let api: PilotAPIClient
+    private let session: PilotSession
+
+    init(api: PilotAPIClient, session: PilotSession) {
+        self.api = api
+        self.session = session
+    }
+
+    func invalidate() {
+        isActive = false
+        feedID = nil
+        notifyPush = nil
+        isBusy = false
+        errorMessage = nil
+    }
+
+    func load() async {
+        guard isActive, !isBusy else { return }
+        isBusy = true
+        errorMessage = nil
+        defer { isBusy = false }
+        do {
+            let feed = try await resolveFeedID()
+            let value = try await api.pushPreference(feedID: feed, session: session)
+            guard isActive else { return }
+            notifyPush = value
+        } catch {
+            await failed(error, fallback: "Couldn’t load your daily notification preference. Check your connection and try again.")
+        }
+    }
+
+    func set(_ enabled: Bool) async {
+        guard isActive, !isBusy, let current = notifyPush, current != enabled else { return }
+        isBusy = true
+        errorMessage = nil
+        defer { isBusy = false }
+        do {
+            let feed = try await resolveFeedID()
+            try await api.setPushPreference(enabled, feedID: feed, session: session)
+            guard isActive else { return }
+            notifyPush = enabled
+        } catch {
+            await failed(error, fallback: "Couldn’t save your daily notification preference. Check your connection and try again.")
+        }
+    }
+
+    private func resolveFeedID() async throws -> UUID {
+        if let feedID { return feedID }
+        let feed = try await api.engineeringFeedID(session: session)
+        guard isActive else { throw PilotError.sessionChanged }
+        feedID = feed
+        return feed
+    }
+
+    private func failed(_ error: Error, fallback: String) async {
+        guard isActive else { return }
+        if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
+        if let error = error as? PilotError,
+           [.accessDenied, .inviteRequired, .signInRequired, .sessionChanged].contains(error) {
+            feedID = nil
+            notifyPush = nil
+            errorMessage = error.localizedDescription
+            await onAccessFailure?(error)
+            return
+        }
+        if error as? PilotError == .invalidResponse { feedID = nil }
+        errorMessage = (error as? PilotError)?.localizedDescription ?? fallback
+    }
+}

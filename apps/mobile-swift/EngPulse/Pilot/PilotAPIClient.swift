@@ -67,13 +67,15 @@ struct PilotAPIClient: Sendable {
                 try await auth.discard(session)
                 throw PilotError.signInRequired
             }
-            if status == 200 || status == 201 || (status == 204 && ["PUT", "DELETE"].contains(method)) {
+            if status == 200 || status == 201 || (status == 204 && ["PUT", "PATCH", "DELETE"].contains(method)) {
                 return response
             }
-            struct Failure: Decodable { let error: String }
-            let code = (try? JSONDecoder().decode(Failure.self, from: data))?.error
+            struct Failure: Decodable { let error: String; let message: String? }
+            let failure = try? JSONDecoder().decode(Failure.self, from: data)
+            let code = failure?.error
             switch status {
             case 403: throw code == "invite_required" ? PilotError.inviteRequired : .accessDenied
+            case 404 where code == "not_found" && failure?.message == "membership": throw PilotError.accessDenied
             case 409:
                 if code == "preference_conflict" { throw PilotError.preferenceConflict }
                 throw code == "feedback_conflict" ? PilotError.feedbackConflict : .accountConflict
