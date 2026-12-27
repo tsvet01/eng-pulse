@@ -13,16 +13,14 @@ pub use llm_client::{SourceConfig, SourceType};
 const FETCH_TIMEOUT_SECS: u64 = 30;
 /// Maximum number of items to fetch from each source
 const MAX_ITEMS_PER_SOURCE: usize = 10;
+/// Shared User-Agent for feed and article fetches
+pub const HTTP_USER_AGENT: &str = "EngPulse/1.0 (+https://github.com/tsvet01/eng-pulse)";
 
 #[derive(Debug, Clone)]
 pub struct Article {
     pub title: String,
     pub url: String,
     pub source: String,
-    /// Populated for every article; the publish-date filtering is applied at
-    /// fetch time (see `FetchWindow`), so the stored value itself is currently
-    /// unread outside this module.
-    #[allow(dead_code)]
     pub published_at: DateTime<Utc>,
 }
 
@@ -73,10 +71,11 @@ struct HnItem {
     r#type: String,
 }
 
-/// Create a shared HTTP client with configured timeout
+/// Create a shared HTTP client with configured timeout and User-Agent
 pub fn create_http_client() -> Result<reqwest::Client, Box<dyn Error + Send + Sync>> {
     reqwest::Client::builder()
         .timeout(StdDuration::from_secs(FETCH_TIMEOUT_SECS))
+        .user_agent(HTTP_USER_AGENT)
         .build()
         .map_err(|e| e.into())
 }
@@ -118,7 +117,13 @@ async fn fetch_rss(
     client: &reqwest::Client,
     window: FetchWindow,
 ) -> Result<Vec<Article>, Box<dyn Error + Send + Sync>> {
-    let content = client.get(&source.url).send().await?.bytes().await?;
+    let content = client
+        .get(&source.url)
+        .send()
+        .await?
+        .error_for_status()?
+        .bytes()
+        .await?;
     let channel = Channel::read_from(&content[..])?;
 
     let mut articles = Vec::new();
@@ -161,7 +166,13 @@ async fn fetch_atom(
     client: &reqwest::Client,
     window: FetchWindow,
 ) -> Result<Vec<Article>, Box<dyn Error + Send + Sync>> {
-    let content = client.get(&source.url).send().await?.text().await?;
+    let content = client
+        .get(&source.url)
+        .send()
+        .await?
+        .error_for_status()?
+        .text()
+        .await?;
     let feed = content.parse::<AtomFeed>()?;
 
     let mut articles = Vec::new();
@@ -210,7 +221,13 @@ async fn fetch_hackernews(
     client: &reqwest::Client,
     window: FetchWindow,
 ) -> Result<Vec<Article>, Box<dyn Error + Send + Sync>> {
-    let top_ids: Vec<u32> = client.get(&source.url).send().await?.json().await?;
+    let top_ids: Vec<u32> = client
+        .get(&source.url)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
 
     let mut articles = Vec::new();
     let mut skipped_timestamps = 0;
@@ -441,6 +458,7 @@ mod tests {
 
         Mock::given(method("GET"))
             .and(path("/feed.xml"))
+            .and(wiremock::matchers::header("user-agent", HTTP_USER_AGENT))
             .respond_with(ResponseTemplate::new(200).set_body_string(rss_content))
             .mount(&mock_server)
             .await;
@@ -459,5 +477,21 @@ mod tests {
         assert_eq!(articles.len(), 1);
         assert_eq!(articles[0].title, "Mock Article");
         assert_eq!(articles[0].url, "https://example.com/mock");
+
+        Mock::given(method("GET"))
+            .and(path("/forbidden.xml"))
+            .respond_with(ResponseTemplate::new(403))
+            .mount(&mock_server)
+            .await;
+
+        let forbidden = SourceConfig {
+            name: "Forbidden Source".to_string(),
+            source_type: SourceType::Rss,
+            url: format!("{}/forbidden.xml", mock_server.uri()),
+        };
+        let err = fetch_from_source(&forbidden, &client, FetchWindow::last_24h())
+            .await
+            .expect_err("HTTP 403 feed must return an error");
+        assert!(err.to_string().contains("403"), "{err}");
     }
 }
