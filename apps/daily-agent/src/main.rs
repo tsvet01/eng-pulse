@@ -4,6 +4,7 @@ mod feedback;
 mod fetcher;
 mod manifest;
 mod prompts;
+mod selection;
 
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -239,6 +240,7 @@ const SMOKE_BRIEF_PROMPT: &str =
 fn production_http_client() -> Result<reqwest::Client, reqwest::Error> {
     reqwest::Client::builder()
         .timeout(Duration::from_secs(HTTP_TIMEOUT_SECS))
+        .user_agent(fetcher::HTTP_USER_AGENT)
         .build()
 }
 
@@ -248,8 +250,8 @@ fn is_daily_pick(entry: &ManifestEntry) -> bool {
     matches!(entry.prompt_version.as_deref(), None | Some("v3"))
 }
 
-/// One line per recent day so the selector avoids repeating topics. Takes the
-/// first entry seen for each of the first `max_days` distinct dates.
+/// One line per recent day so the selector avoids repeating topics and sources.
+/// Takes the first entry seen for each of the first `max_days` distinct dates.
 fn build_recent_picks_context(manifest: &[ManifestEntry], max_days: usize) -> Option<String> {
     let mut seen_dates = std::collections::HashSet::new();
     let mut recent: Vec<&ManifestEntry> = Vec::new();
@@ -268,9 +270,19 @@ fn build_recent_picks_context(manifest: &[ManifestEntry], max_days: usize) -> Op
 
     let mut context = String::from("Recent selections (avoid repetition):\n");
     for entry in &recent {
-        context.push_str(&format!("- {}: \"{}\"\n", entry.date, entry.title));
+        let domain = entry
+            .original_url
+            .as_deref()
+            .map(selection::normalize_domain)
+            .filter(|d| d != "unknown");
+        match domain {
+            Some(d) => {
+                context.push_str(&format!("- {} [{}]: \"{}\"\n", entry.date, d, entry.title))
+            }
+            None => context.push_str(&format!("- {}: \"{}\"\n", entry.date, entry.title)),
+        }
     }
-    context.push_str("Prefer a different topic domain today.\n");
+    context.push_str("Prefer a different topic and source domain today.\n");
     Some(context)
 }
 
@@ -513,18 +525,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // restricts to a single past UTC day so only articles actually published
     // then are summarized; the normal run keeps the last 24h.
     let is_backfill = matches!(run_mode, RunMode::Backfill(_));
-    let (today, fetch_window) = match run_mode {
+    let (run_date, today, fetch_window) = match run_mode {
         RunMode::Backfill(date) => {
             info!(date = %date, "Backfill mode: regenerating brief from articles published that day");
             (
+                date,
                 date.format("%Y-%m-%d").to_string(),
                 fetcher::FetchWindow::day(date),
             )
         }
-        _ => (
-            Utc::now().format("%Y-%m-%d").to_string(),
-            fetcher::FetchWindow::last_24h(),
-        ),
+        _ => {
+            let date = Utc::now().date_naive();
+            (
+                date,
+                date.format("%Y-%m-%d").to_string(),
+                fetcher::FetchWindow::last_24h(),
+            )
+        }
     };
 
     // 1. Load Sources from GCS
@@ -593,8 +610,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         }
     };
 
-    // Cross-day dedup: collect URLs selected in the last 7 days. Skipped when
-    // backfilling — a past day should be rebuilt on its own merits, not filtered
+    // Cross-day dedup: collect canonical URLs selected in the last 7 days. Skipped
+    // when backfilling — a past day should be rebuilt on its own merits, not filtered
     // against picks from days that chronologically came after it.
     let recent_urls: std::collections::HashSet<String> = if is_backfill {
         std::collections::HashSet::new()
@@ -609,17 +626,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                         .unwrap_or_default()
             })
             .filter(|e| is_daily_pick(e))
-            .filter_map(|e| e.original_url.clone())
+            .filter_map(|e| e.original_url.as_deref())
+            .map(selection::canonical_url)
             .collect()
     };
 
     let pre_dedup_count = all_articles.len();
-    all_articles.retain(|a| !recent_urls.contains(&a.url));
+    all_articles = selection::dedup_articles(all_articles, &recent_urls);
     if all_articles.len() < pre_dedup_count {
         info!(
             removed = pre_dedup_count - all_articles.len(),
             remaining = all_articles.len(),
-            "Filtered articles already selected in last 7 days"
+            "Filtered duplicate and recently selected articles"
         );
     }
 
@@ -630,6 +648,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     // Remove existing entries for today
     manifest.retain(|e| e.date != today);
+
+    // Filter translated reposts, apply domain cooldown/quota, cap per domain, and
+    // shuffle deterministically so high-volume hubs cannot dominate selection.
+    all_articles = selection::filter_translated_reposts(all_articles);
+    if !is_backfill {
+        let blocked = selection::blocked_domains(&manifest, run_date, is_daily_pick);
+        all_articles = selection::apply_domain_cooldown(all_articles, &blocked);
+    }
+    let pre_cap_count = all_articles.len();
+    all_articles =
+        selection::cap_candidates_per_domain(all_articles, selection::MAX_CANDIDATES_PER_DOMAIN);
+    if all_articles.len() < pre_cap_count {
+        info!(
+            removed = pre_cap_count - all_articles.len(),
+            remaining = all_articles.len(),
+            max_per_domain = selection::MAX_CANDIDATES_PER_DOMAIN,
+            "Capped candidates per domain"
+        );
+    }
+    selection::shuffle_deterministic(&mut all_articles, &today);
 
     // --- Load user feedback early (needed for selection context) ---
     let recent_feedback = load_recent_feedback(&gcs_client, &bucket_name).await;
@@ -907,7 +945,7 @@ async fn fetch_article_content(
     client: &reqwest::Client,
     url: &str,
 ) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
-    let response = client.get(url).send().await?;
+    let response = client.get(url).send().await?.error_for_status()?;
     let html_content = response.text().await?;
 
     let parsed_url = url::Url::parse(url).map_err(|e| format!("URL parse error: {:?}", e))?;
@@ -1444,6 +1482,50 @@ mod tests {
     #[test]
     fn test_recent_picks_empty_manifest() {
         assert!(build_recent_picks_context(&[], 5).is_none());
+    }
+
+    #[test]
+    fn test_recent_picks_includes_normalized_domain() {
+        let mut entry = pick("2026-12-24", "YDB Storage", Some("v3"));
+        entry.original_url = Some("https://www.habr.com/ru/articles/1121586/".to_string());
+        let ctx = build_recent_picks_context(&[entry], 5).unwrap();
+        assert!(ctx.contains("- 2026-12-24 [habr.com]: \"YDB Storage\""));
+        assert!(ctx.contains("Prefer a different topic and source domain today."));
+    }
+
+    #[tokio::test]
+    async fn test_fetch_article_content_sends_user_agent_and_rejects_http_errors() {
+        use wiremock::matchers::{header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        let body = format!(
+            "<html><body><article><p>{}</p></article></body></html>",
+            "Deep systems engineering analysis. ".repeat(20)
+        );
+        Mock::given(method("GET"))
+            .and(path("/ok"))
+            .and(header("user-agent", fetcher::HTTP_USER_AGENT))
+            .respond_with(ResponseTemplate::new(200).set_body_string(body.clone()))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/forbidden"))
+            .respond_with(ResponseTemplate::new(403).set_body_string(body))
+            .mount(&server)
+            .await;
+
+        let client = production_http_client().unwrap();
+        let ok = fetch_article_content(&client, &format!("{}/ok", server.uri())).await;
+        assert!(
+            ok.is_ok(),
+            "expected 200 with User-Agent to succeed: {ok:?}"
+        );
+
+        let err = fetch_article_content(&client, &format!("{}/forbidden", server.uri()))
+            .await
+            .expect_err("403 must fail instead of parsing error body");
+        assert!(err.to_string().contains("403"), "{err}");
     }
 
     #[tokio::test]

@@ -32,7 +32,7 @@ pub fn selection_prompt(articles_text: &str) -> String {
 /// Phase 1: shortlist the top 5 candidates from headlines.
 pub fn shortlist_prompt(articles_text: &str) -> String {
     format!(
-        "You are an expert Software Engineering Editor. From the following headlines, shortlist the 5 most promising articles for a senior software engineer. Consider technical depth, novelty, and educational value.\n\n{}\n\nReturn the index numbers of the 5 chosen articles, best first. No explanation.",
+        "You are an expert Software Engineering Editor. From the following headlines, shortlist the 5 most promising articles for a senior software engineer. Consider technical depth, novelty, and educational value. Prefer variety across sources and topics.\n\n{}\n\nReturn the index numbers of the 5 chosen articles, best first. No explanation.",
         articles_text
     )
 }
@@ -157,6 +157,7 @@ mod tests {
         let prompt = shortlist_prompt("0. [HN] Test Article");
         assert!(prompt.contains("0. [HN] Test Article"));
         assert!(prompt.contains("index numbers of the 5 chosen articles"));
+        assert!(prompt.contains("variety across sources and topics"));
     }
 
     #[test]
