@@ -22,13 +22,15 @@ concurrency:
 
 jobs:
   upload:
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          xcodebuild -version
 
       - name: Prepare signing material
         env:
@@ -49,7 +51,8 @@ jobs:
             --result "$RUNNER_TEMP/testflight.env"
 
       # Archive unsigned. A development profile needs a registered device, which
-      # this runner does not have. Export cloud-signs for App Store distribution.
+      # this runner does not have. Ad-hoc sign the archived app bundle with the
+      # patched entitlements so cloud-signed export preserves Push and Sign in with Apple.
       - name: Archive Release
         run: |
           set -euo pipefail
@@ -67,18 +70,20 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
-          xcent="$RUNNER_TEMP/EngPulse.xcarchive/Products/Applications/EngPulse.app/archived-expanded-entitlements.xcent"
-          if [ ! -f "$xcent" ]; then
-            echo "Archive has no expanded entitlements, so export would drop Sign in with Apple and Push."
-            find "$RUNNER_TEMP/EngPulse.xcarchive" -iname '*entitle*' -print
+          app="$RUNNER_TEMP/EngPulse.xcarchive/Products/Applications/EngPulse.app"
+          codesign --sign - --force --entitlements EngPulse/EngPulse.entitlements "$app"
+          entitlements="$RUNNER_TEMP/archived-entitlements.plist"
+          codesign --display --entitlements - --xml "$app" > "$entitlements"
+          if [ ! -s "$entitlements" ]; then
+            echo "Archive has no embedded entitlements, so export would drop Sign in with Apple and Push."
             exit 1
           fi
-          push_env=$(/usr/libexec/PlistBuddy -c 'Print :aps-environment' "$xcent")
+          push_env=$(/usr/libexec/PlistBuddy -c 'Print :aps-environment' "$entitlements")
           [ "$push_env" = "production" ] || { echo "Push entitlement is '$push_env'"; exit 1; }
-          /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.applesignin' "$xcent" >/dev/null
+          /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.applesignin' "$entitlements" >/dev/null
           if [ "$INCLUDE_CARPLAY" = "true" ]; then
-            /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.carplay-audio' "$xcent" >/dev/null
-          elif /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.carplay-audio' "$xcent" >/dev/null 2>&1; then
+            /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.carplay-audio' "$entitlements" >/dev/null
+          elif /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.carplay-audio' "$entitlements" >/dev/null 2>&1; then
             echo "CarPlay entitlement is still in the archive"
             exit 1
           fi
