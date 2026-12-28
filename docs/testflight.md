@@ -6,11 +6,11 @@ A green run means App Store Connect accepted the package. The upload is a TestFl
 
 ## What the run does
 
-The job uses a GitHub-hosted `macos-latest` runner, the same image as the existing simulator tests.
+The job uses a GitHub-hosted `xcode-27` runner (arm64, Xcode 27 / iOS 27 SDK).
 
 1. It writes the ignored `Secrets.xcconfig` and the CI Firebase placeholder for that run. Pilot builds do not initialize Firebase. The files are not uploaded as artifacts, because the archive's Info.plist contains the publishable key and any Cloud TTS key.
 2. It sets the archived push entitlement to `production`. Distribution profiles reject `development`.
-3. It archives the `EngPulse` scheme in **Release** for a generic iOS device. The archive is unsigned. A development profile would need a registered device, and the runner has none.
+3. It archives the `EngPulse` scheme in **Release** for a generic iOS device without a development profile (which would need a registered device), then ad-hoc signs the archived `.app` with the patched entitlements so export preserves Sign in with Apple and Push Notifications.
 4. It exports with App Store Connect API automatic signing and uploads the result. `CFBundleShortVersionString` stays `1.0` (`MARKETING_VERSION`). `CFBundleVersion` is the build number below. The app declares `ITSAppUsesNonExemptEncryption` false: it uses HTTPS and CryptoKit SHA-256 only.
 
 Signing uses `-allowProvisioningUpdates` and the API key. Xcode creates or reuses an Apple Distribution certificate and an App Store provisioning profile on Apple's side. There is no `.p12` and no `.mobileprovision` secret, and nothing to export from Keychain. That is the path that works on a runner with no Apple login.

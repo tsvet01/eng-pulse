@@ -176,5 +176,11 @@ class PrepareTestFlightTest(unittest.TestCase):
         for name in MODULE.REQUIRED_SECRETS + MODULE.OPTIONAL_SECRETS:
             self.assertIn(f"secrets.{name}", workflow)
             self.assertIn(f"### {name}", doc)
+        self.assertIn("runs-on: xcode-27", workflow)
+        self.assertIn(
+            'codesign --sign - --force --entitlements EngPulse/EngPulse.entitlements "$app"',
+            workflow,
+        )
+        self.assertIn('codesign --display --entitlements - --xml "$app"', workflow)
         self.assertIn("Beta App Review", doc)
         self.assertIn("public link", doc.lower())
