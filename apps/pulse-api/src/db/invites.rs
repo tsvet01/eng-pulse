@@ -12,11 +12,12 @@ pub struct Invite {
 }
 
 /// Atomically consumes one use; None when the code is missing, expired or exhausted.
+/// Minted codes are uppercase, so typed case is forgiven; an exact match wins.
 pub async fn consume(
     tx: &mut Transaction<'_, Postgres>,
     code: &str,
 ) -> sqlx::Result<Option<Invite>> {
-    sqlx::query_as("update invites set used_count = used_count + 1 where code = $1 and used_count < max_uses and (expires_at is null or expires_at > now()) returning code, max_uses, used_count, expires_at")
+    sqlx::query_as("update invites set used_count = used_count + 1 where code = (select code from invites where code in ($1, upper($1)) order by code = $1 desc limit 1) and used_count < max_uses and (expires_at is null or expires_at > now()) returning code, max_uses, used_count, expires_at")
         .bind(code).fetch_optional(&mut **tx).await
 }
 

@@ -474,3 +474,171 @@ async fn disabled_user_cannot_use_existing_token_or_signup_again(pool: PgPool) {
         .unwrap();
     assert_eq!(used, 0);
 }
+
+#[sqlx::test]
+async fn invite_code_ignores_case_but_prefers_the_exact_code(pool: PgPool) {
+    engineering_feed(&pool).await;
+    let (_s, url) = jwks_mock().await;
+    invite(&pool, "ABCD2345", 1, false).await;
+    invite(&pool, "mixedCase", 1, false).await;
+    invite(&pool, "MIXEDCASE", 1, false).await;
+    let app = app(pool.clone(), &url);
+    for (sub, code) in [("lower", "abcd2345"), ("exact", "mixedCase")] {
+        let t = user_token(sub, &format!("{sub}@example.com"));
+        let (status, _) = send(
+            &app,
+            Method::POST,
+            "/v1/users",
+            Some(&t),
+            Some(json!({"invite_code": code})),
+        )
+        .await;
+        assert_eq!(status, 201, "{code}");
+    }
+    let used: Vec<(String, i32)> =
+        sqlx::query_as("select code, used_count from invites order by code collate \"C\"")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    let expected = [("ABCD2345", 1), ("MIXEDCASE", 0), ("mixedCase", 1)];
+    assert_eq!(used, expected.map(|(c, n)| (c.to_string(), n)));
+}
+
+#[sqlx::test]
+async fn deleting_an_account_removes_only_that_users_data(pool: PgPool) {
+    let feed = engineering_feed(&pool).await;
+    let (_s, url) = jwks_mock().await;
+    let (a, ta) = registered_user(&pool, "a@example.com", false).await;
+    let (b, tb) = registered_user(&pool, "b@example.com", false).await;
+    sqlx::query("insert into briefs (feed_id,date,format,payload,article_url,article_title) values ($1,'2026-09-15','v3','{}','https://x','t')")
+        .bind(feed).execute(&pool).await.unwrap();
+    for id in [a, b] {
+        for sql in [
+            "insert into memberships (user_id, feed_id) values ($1, $2)",
+            "insert into feedback (user_id,feed_id,date,aspect,value) values ($1,$2,'2026-09-15','brief',1)",
+            "insert into device_tokens (user_id,platform,token) select $1,'ios',$1::text where $2::uuid is not null",
+            "insert into notification_outbox (user_id,feed_id,date,channel) values ($1,$2,'2026-09-15','push')",
+            "insert into user_preferences (user_id,preferences,revision) select $1,'{}',1 where $2::uuid is not null",
+            "insert into article_feedback (user_id,article_id,aspect,value) select $1,id,'relevance',1 from articles where $2::uuid is not null",
+        ] {
+            sqlx::query(sql).bind(id).bind(feed).execute(&pool).await.unwrap();
+        }
+    }
+    let app = app(pool.clone(), &url);
+    // A repeat is a success, so the app can retry after a lost response.
+    for _ in 0..2 {
+        let (status, _) = send(&app, Method::DELETE, "/v1/me", Some(&ta), None).await;
+        assert_eq!(status, 204);
+    }
+    for table in [
+        "identities",
+        "memberships",
+        "feedback",
+        "device_tokens",
+        "notification_outbox",
+        "user_preferences",
+        "article_feedback",
+    ] {
+        let owners: Vec<uuid::Uuid> =
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("select user_id from {table}")))
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(owners, [b], "{table}");
+    }
+    let (status, body) = send(&app, Method::GET, "/v1/me", Some(&ta), None).await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (403, Some("invite_required"))
+    );
+    let (status, _) = send(&app, Method::GET, "/v1/me", Some(&tb), None).await;
+    assert_eq!(status, 200);
+}
+
+#[sqlx::test]
+async fn an_admin_can_delete_their_account_and_shared_rows_stay(pool: PgPool) {
+    let feed = engineering_feed(&pool).await;
+    let (_s, url) = jwks_mock().await;
+    let (id, t) = registered_user(&pool, "owner@example.com", true).await;
+    for sql in [
+        "insert into invites (code, created_by) select 'KEEP', $1 where $2::uuid is not null",
+        "update feeds set created_by = $1 where id = $2",
+        "insert into feed_topics (feed_id, topic, added_by) values ($2, 'rust', $1)",
+        "insert into feed_sources (feed_id, url, kind, added_by) values ($2, 'https://x', 'rss', $1)",
+    ] {
+        sqlx::query(sql)
+            .bind(id)
+            .bind(feed)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let app = app(pool.clone(), &url);
+    let (status, _) = send(&app, Method::DELETE, "/v1/me", Some(&t), None).await;
+    assert_eq!(status, 204);
+    let authors: Vec<Option<uuid::Uuid>> = sqlx::query_scalar(
+        "select created_by from invites union all select created_by from feeds
+         union all select added_by from feed_topics union all select added_by from feed_sources",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(authors, [None; 4]);
+}
+
+#[sqlx::test]
+async fn disabling_an_account_wins_over_a_deletion_already_in_flight(pool: PgPool) {
+    let (_s, url) = jwks_mock().await;
+    let (id, t) = registered_user(&pool, "racing@example.com", false).await;
+    let app = app(pool.clone(), &url);
+    let mut admin = pool.begin().await.unwrap();
+    sqlx::query("update users set is_active = false where id = $1")
+        .bind(id)
+        .execute(&mut *admin)
+        .await
+        .unwrap();
+    let deletion =
+        tokio::spawn(async move { send(&app, Method::DELETE, "/v1/me", Some(&t), None).await });
+    // Wait until the deletion is blocked on the row lock.
+    let mut waiting = false;
+    for _ in 0..500 {
+        waiting = sqlx::query_scalar("select exists (select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock')")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        if waiting {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(waiting, "the deletion never reached the row lock");
+    admin.commit().await.unwrap();
+    assert_eq!(deletion.await.unwrap().0, 403);
+    let left: i64 = sqlx::query_scalar("select count(*) from users where id = $1")
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 1);
+}
+
+#[sqlx::test]
+async fn a_disabled_account_cannot_erase_its_own_block(pool: PgPool) {
+    let (_s, url) = jwks_mock().await;
+    let (id, t) = registered_user(&pool, "blocked@example.com", false).await;
+    sqlx::query("update users set is_active = false where id = $1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let app = app(pool.clone(), &url);
+    let (status, _) = send(&app, Method::DELETE, "/v1/me", Some(&t), None).await;
+    assert_eq!(status, 403);
+    let (status, _) = send(&app, Method::DELETE, "/v1/me", None, None).await;
+    assert_eq!(status, 401);
+    let left: i64 = sqlx::query_scalar("select count(*) from users")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 1);
+}
