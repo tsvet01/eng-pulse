@@ -342,6 +342,63 @@ final class PilotAccountTests: XCTestCase {
         XCTAssertNil(try store.read())
     }
 
+    func testReaderDenialThenFailedDeletionLeavesARetryOutsideTheReader() async throws {
+        let store = MemoryCredentials(data: try JSONEncoder().encode(testSession()))
+        let hook = DeletionHook()
+        hook.deletionStatus = 503
+        let auth = PilotAuthClient(configuration: .test, transport: hook, storage: store)
+        let api = PilotAPIClient(configuration: .test, auth: auth, transport: RecordingTransport([
+            .ok(admittedUser), .ok(verifiedEngineeringFeed), .response(204, ""), .response(204, "")
+        ]))
+        let model = PilotAccountModel(auth: auth, api: api)
+        await model.restore()
+        let session = try XCTUnwrap(model.phase.session)
+        hook.duringDeletion = { model.readerFailed(.inviteRequired, session: session) }
+        let failed = await model.deleteAccount()
+        XCTAssertFalse(failed)
+        XCTAssertEqual(model.phase, .blocked(session))
+        XCTAssertEqual(model.errorMessage, PilotError.unavailable.localizedDescription)
+        hook.deletionStatus = 204
+        let deleted = await model.deleteAccount()
+        XCTAssertTrue(deleted)
+        XCTAssertEqual(model.phase, .signedOut)
+    }
+
+    func testSignOutCannotInterruptADeletion() async throws {
+        let store = MemoryCredentials(data: try JSONEncoder().encode(testSession()))
+        let hook = DeletionHook()
+        hook.deletionStatus = 503
+        let auth = PilotAuthClient(configuration: .test, transport: hook, storage: store)
+        let api = PilotAPIClient(configuration: .test, auth: auth, transport: RecordingTransport([
+            .response(403, "{\"error\":\"invite_required\"}"), .response(204, "")
+        ]))
+        let model = PilotAccountModel(auth: auth, api: api)
+        await model.restore()
+        hook.duringDeletion = { await model.signOut() }
+        let deleted = await model.deleteAccount()
+        XCTAssertFalse(deleted)
+        XCTAssertNotNil(try store.read(), "The sign-in is still needed to finish deleting")
+        XCTAssertNotNil(model.phase.session, "A failed deletion stays visible and can be retried")
+        XCTAssertEqual(model.errorMessage, PilotError.unavailable.localizedDescription)
+    }
+
+    func testDeletionForgetsOnlyThisAccountsPushBinding() async throws {
+        for owner in [userA, userB] {
+            let journal = MemoryCredentials(data: Data("{\"identity\":\"\(owner)\",\"user\":\"\(owner)\",\"enabled\":false,\"token\":\"ab\"}".utf8))
+            let auth = PilotAuthClient(configuration: .test, transport: DeletionHook(),
+                storage: MemoryCredentials(data: try JSONEncoder().encode(testSession())))
+            let api = PilotAPIClient(configuration: .test, auth: auth, transport: DeviceCleanupFails())
+            let push = PilotPushModel(api: api, journal: journal, receiptDirectory: FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString), environment: "sandbox", version: "1", authorization: { _ in false },
+                register: {}, unregister: {})
+            let model = PilotAccountModel(auth: auth, api: api, push: push)
+            await model.restore()
+            let deleted = await model.deleteAccount()
+            XCTAssertTrue(deleted)
+            XCTAssertEqual(try journal.read() == nil, owner == userA)
+        }
+    }
+
     func testAdminCreatesAnInviteThroughTheAdminRoute() async throws {
         let auth = PilotAuthClient(configuration: .test, transport: RecordingTransport([]),
             storage: MemoryCredentials(data: try JSONEncoder().encode(testSession())))
@@ -361,10 +418,23 @@ final class PilotAccountTests: XCTestCase {
 
 @MainActor
 private final class DeletionHook: PilotTransport {
-    var duringDeletion: (() -> Void)?
+    var duringDeletion: (() async -> Void)?
+    var deletionStatus = 204
     func send(_ request: URLRequest) async throws -> (Data, Int) {
-        if request.url?.lastPathComponent == "delete_own_account" { duringDeletion?() }
-        return (Data(), 204)
+        guard request.url?.lastPathComponent == "delete_own_account" else { return (Data(), 204) }
+        await duringDeletion?()
+        return (Data(), deletionStatus)
+    }
+}
+
+private struct DeviceCleanupFails: PilotTransport {
+    func send(_ request: URLRequest) async throws -> (Data, Int) {
+        switch (request.httpMethod, request.url?.lastPathComponent) {
+        case (_, "devices"): return (Data("{}".utf8), 503)
+        case ("DELETE", _): return (Data(), 204)
+        case (_, "feeds"): return (Data(verifiedEngineeringFeed.utf8), 200)
+        default: return (Data(admittedUser.utf8), 200)
+        }
     }
 }
 

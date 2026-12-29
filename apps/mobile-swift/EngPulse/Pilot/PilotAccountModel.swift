@@ -30,6 +30,7 @@ final class PilotAccountModel: ObservableObject {
         }
     }
     @Published private(set) var isBusy = false
+    @Published private(set) var isDeleting = false
     @Published private(set) var errorMessage: String?
     @Published private(set) var codeSentTo: String?
     let push: PilotPushModel?
@@ -38,7 +39,7 @@ final class PilotAccountModel: ObservableObject {
     private let admissionStorage: (any PilotCredentialStorage)?
     private var operation = UUID()
     private var appleAttempt: UUID?
-    private var isDeleting = false
+    private var deniedWhileDeleting = false
     private struct Admission: Codable { let identity: UUID; let user: PilotUser; let feed: String }
 
     init(auth: PilotAuthClient, api: PilotAPIClient, admissionStorage: (any PilotCredentialStorage)? = nil, push: PilotPushModel? = nil) {
@@ -113,6 +114,7 @@ final class PilotAccountModel: ObservableObject {
     }
 
     func signOut() async {
+        guard !isDeleting else { return }
         operation = UUID()
         appleAttempt = nil
         let version = operation
@@ -138,6 +140,7 @@ final class PilotAccountModel: ObservableObject {
         guard let session = phase.session, !isBusy else { return false }
         var deleted = false
         isDeleting = true
+        deniedWhileDeleting = false
         await run {
             self.push?.leave(session: session)
             await self.push?.finishCleanup()
@@ -145,7 +148,13 @@ final class PilotAccountModel: ObservableObject {
             try await self.auth.deleteIdentity(session: session)
         } apply: { deleted = true }
         isDeleting = false
-        if deleted { await signOut() }
+        if deleted {
+            push?.forget(session: session)
+            await signOut()
+        } else if deniedWhileDeleting, phase.session == session {
+            try? admissionStorage?.write(nil)
+            phase = .blocked(session)
+        }
         return deleted
     }
 
@@ -156,9 +165,10 @@ final class PilotAccountModel: ObservableObject {
     }
 
     func readerFailed(_ error: PilotError, session: PilotSession) {
-        // Once the server deletes the user, reader requests fail before deletion finishes.
-        guard phase.session == session, !isDeleting,
+        guard phase.session == session,
               [.accessDenied, .inviteRequired, .signInRequired, .sessionChanged].contains(error) else { return }
+        // Once the server deletes the user, reader requests fail before deletion finishes.
+        if isDeleting { deniedWhileDeleting = true; return }
         operation = UUID()
         appleAttempt = nil
         isBusy = false

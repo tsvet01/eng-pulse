@@ -181,6 +181,12 @@ final class PilotPushModel: ObservableObject {
     // Sign-out keeps its original credentials alive until any in-flight PUT and DELETE finish.
     func finishCleanup() async { await work?.value }
 
+    /// The server drops a deleted account's devices; a leftover binding would block the next account.
+    func forget(session: PilotSession) {
+        guard let binding = try? read(), binding.identity == session.identity.id else { return }
+        try? journal.write(nil)
+    }
+
     func canPresent(feed: String?) -> Bool { scope != nil && status == .ready && feed == "pilot-test" }
 
     private func stopLocally() {

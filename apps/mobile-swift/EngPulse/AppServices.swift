@@ -44,7 +44,7 @@ final class AppServices: ObservableObject {
         }
     }
 
-    /// Deletes the account, then everything this device saved for it.
+    /// Deletes the account, then its saved briefs, audio and ratings on this device.
     func deleteAccount() async {
         guard let account = pilotAccountModel, let identity = account.phase.session?.identity.id,
               await account.deleteAccount() else { return }

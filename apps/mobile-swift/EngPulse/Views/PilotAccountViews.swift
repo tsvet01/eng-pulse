@@ -25,7 +25,7 @@ struct PilotAccountSettings: View {
         SettingsSection(title: "Account", icon: "person.crop.circle") {
             Text(user.email).font(.subheadline)
             Button("Sign out", role: .destructive) { Task { await model.signOut() } }
-                .disabled(model.isBusy)
+                .disabled(model.isDeleting)
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("pilot.signOut")
             PilotDeleteAccountButton(model: model).frame(minHeight: 44)
