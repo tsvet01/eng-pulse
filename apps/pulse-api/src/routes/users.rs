@@ -89,10 +89,9 @@ async fn delete_me(
     Identity(claims): Identity,
 ) -> Result<StatusCode, ApiError> {
     if let Some(u) = users::find_by_identity(&state.pool, &claims.iss, &claims.sub).await? {
-        if !u.is_active {
+        if !users::delete(&state.pool, u.id).await? {
             return Err(ApiError::Forbidden);
         }
-        users::delete(&state.pool, u.id).await?;
     }
     Ok(StatusCode::NO_CONTENT)
 }

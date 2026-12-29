@@ -82,7 +82,7 @@ Users delete their own account in the app: **Settings → Delete account**. The 
 
 Install the function once per Supabase project by running [`delete_own_account.sql`](../../apps/pulse-api/supabase/delete_own_account.sql) in the SQL editor. It must exist before an app build with **Delete account** ships.
 
-For an operator deletion, run `DELETE FROM users WHERE id = :'user_id'::uuid;` after clearing `invites.created_by`, then delete the user under Supabase **Authentication → Users**.
+For an operator deletion, run `DELETE FROM users WHERE id = :'user_id'::uuid;` after clearing `created_by` on `invites` and `feeds` and `added_by` on `feed_topics` and `feed_sources`, then delete the user under Supabase **Authentication → Users**.
 
 ## Pilot API compatibility
 

@@ -556,23 +556,70 @@ async fn deleting_an_account_removes_only_that_users_data(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn an_admin_who_minted_invites_can_delete_their_account(pool: PgPool) {
+async fn an_admin_can_delete_their_account_and_shared_rows_stay(pool: PgPool) {
+    let feed = engineering_feed(&pool).await;
     let (_s, url) = jwks_mock().await;
     let (id, t) = registered_user(&pool, "owner@example.com", true).await;
-    sqlx::query("insert into invites (code, created_by) values ('KEEP', $1)")
-        .bind(id)
-        .execute(&pool)
-        .await
-        .unwrap();
+    for sql in [
+        "insert into invites (code, created_by) select 'KEEP', $1 where $2::uuid is not null",
+        "update feeds set created_by = $1 where id = $2",
+        "insert into feed_topics (feed_id, topic, added_by) values ($2, 'rust', $1)",
+        "insert into feed_sources (feed_id, url, kind, added_by) values ($2, 'https://x', 'rss', $1)",
+    ] {
+        sqlx::query(sql)
+            .bind(id)
+            .bind(feed)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
     let app = app(pool.clone(), &url);
     let (status, _) = send(&app, Method::DELETE, "/v1/me", Some(&t), None).await;
     assert_eq!(status, 204);
-    let creator: Option<uuid::Uuid> =
-        sqlx::query_scalar("select created_by from invites where code = 'KEEP'")
+    let authors: Vec<Option<uuid::Uuid>> = sqlx::query_scalar(
+        "select created_by from invites union all select created_by from feeds
+         union all select added_by from feed_topics union all select added_by from feed_sources",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(authors, [None; 4]);
+}
+
+#[sqlx::test]
+async fn disabling_an_account_wins_over_a_deletion_already_in_flight(pool: PgPool) {
+    let (_s, url) = jwks_mock().await;
+    let (id, t) = registered_user(&pool, "racing@example.com", false).await;
+    let app = app(pool.clone(), &url);
+    let mut admin = pool.begin().await.unwrap();
+    sqlx::query("update users set is_active = false where id = $1")
+        .bind(id)
+        .execute(&mut *admin)
+        .await
+        .unwrap();
+    let deletion =
+        tokio::spawn(async move { send(&app, Method::DELETE, "/v1/me", Some(&t), None).await });
+    // Wait until the deletion is blocked on the row lock.
+    let mut waiting = false;
+    for _ in 0..500 {
+        waiting = sqlx::query_scalar("select exists (select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock')")
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(creator, None);
+        if waiting {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(waiting, "the deletion never reached the row lock");
+    admin.commit().await.unwrap();
+    assert_eq!(deletion.await.unwrap().0, 403);
+    let left: i64 = sqlx::query_scalar("select count(*) from users where id = $1")
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 1);
 }
 
 #[sqlx::test]

@@ -61,16 +61,27 @@ pub async fn insert_identity(
         .map(|_| ())
 }
 
-/// Deletes the user; user-owned rows cascade. Minted invites stay valid.
-pub async fn delete(pool: &PgPool, id: Uuid) -> sqlx::Result<()> {
+/// Deletes the user; user-owned rows cascade and shared rows lose their author.
+/// False when the account is disabled: the row lock settles a race with an admin.
+pub async fn delete(pool: &PgPool, id: Uuid) -> sqlx::Result<bool> {
     let mut tx = pool.begin().await?;
-    sqlx::query("update invites set created_by = null where created_by = $1")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("delete from users where id = $1 and is_active")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await
+    let active: Option<bool> =
+        sqlx::query_scalar("select is_active from users where id = $1 for update")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if active == Some(false) {
+        return Ok(false);
+    }
+    for sql in [
+        "update invites set created_by = null where created_by = $1",
+        "update feeds set created_by = null where created_by = $1",
+        "update feed_topics set added_by = null where added_by = $1",
+        "update feed_sources set added_by = null where added_by = $1",
+        "delete from users where id = $1",
+    ] {
+        sqlx::query(sql).bind(id).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(true)
 }
