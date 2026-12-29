@@ -250,21 +250,43 @@ struct SettingsView: View {
 
 private struct PilotPushPreferenceControl: View {
     @ObservedObject var model: PilotPushPreferenceModel
+    @ObservedObject var device: PilotPushModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let enabled = model.notifyPush {
                 Toggle("Daily brief alerts", isOn: Binding(
-                    get: { enabled },
-                    set: { next in Task { await model.set(next) } }
+                    get: { enabled && device.status == .ready },
+                    set: { next in Task { await model.set(next, registering: device) } }
                 ))
                 .tint(.accentColor)
-                .disabled(model.isBusy || !model.isActive)
+                .disabled(model.isBusy || !model.isActive || device.status == .unavailable || device.status == .disconnecting)
                 .accessibilityIdentifier("pilot.push.preference")
 
-                Text("Applies to your account across registered iOS devices.")
+                Text("Turning on sets up alerts on this iPhone. Turning off pauses daily alerts across your registered devices.")
                     .font(.caption)
                     .foregroundStyle(Color.onSurfaceVariant)
+                if enabled && device.status != .ready {
+                    Text("Your account has alerts enabled. This iPhone still needs setup.")
+                        .font(.caption)
+                        .foregroundStyle(Color.onSurfaceVariant)
+                    Button("Pause alerts on all devices") { Task { await model.set(false) } }
+                        .font(.caption.weight(.medium))
+                        .disabled(model.isBusy || !model.isActive)
+                        .accessibilityIdentifier("pilot.push.pauseAll")
+                }
+                if model.isBusy {
+                    ProgressView("Updating alerts…")
+                        .font(.caption)
+                } else if model.errorMessage == nil {
+                    if !enabled {
+                        Label("Daily alerts are off", systemImage: "bell.slash")
+                            .accessibilityIdentifier("pilot.push.off")
+                    } else if device.status == .ready {
+                        Label("Daily alerts are on", systemImage: "checkmark.circle")
+                            .accessibilityIdentifier("pilot.push.on")
+                    }
+                }
             } else if model.errorMessage == nil {
                 HStack(spacing: 8) {
                     ProgressView()
@@ -299,49 +321,34 @@ private struct PilotPushSettings: View {
     var body: some View {
         SettingsSection(title: "Push notifications", icon: "bell") {
             if let preference {
-                PilotPushPreferenceControl(model: preference)
+                PilotPushPreferenceControl(model: preference, device: model)
                     .id(ObjectIdentifier(preference))
-                Divider()
+                if model.status != .ready { Divider() }
             }
             switch model.status {
             case .unavailable:
                 Text("Connect to verify your pilot access before registering this iPhone.")
             case .off:
-                Text("Register this iPhone to receive daily brief alerts when enabled above.")
-                registerButton
+                Text("Turn on daily brief alerts to set up this iPhone.")
             case .connecting:
                 Text("Connecting this iPhone…")
-                disconnectButton
             case .ready:
-                Label("This iPhone is registered", systemImage: "checkmark.circle")
-                    .accessibilityIdentifier("pilot.push.registered")
-                disconnectButton
+                EmptyView()
             case .disconnecting:
                 Text("Disconnecting this iPhone…")
             case .denied:
-                Text("Allow notifications in iOS Settings, then register this iPhone.")
+                Text("Allow notifications in iOS Settings, then turn on daily brief alerts.")
                 Button("Open notification settings") {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
                 }
-                registerButton
             case .failed(let message):
                 Text(message)
-                registerButton
-                disconnectButton
+                Text("Turn on daily brief alerts to try again.")
             }
         }
         .font(.subheadline)
     }
 
-    private var registerButton: some View {
-        Button("Register this iPhone") { Task { await model.enable() } }
-            .accessibilityIdentifier("pilot.push.register")
-    }
-
-    private var disconnectButton: some View {
-        Button("Disconnect this iPhone", role: .destructive) { Task { await model.disable() } }
-            .accessibilityIdentifier("pilot.push.disconnect")
-    }
 }
 
 #Preview {

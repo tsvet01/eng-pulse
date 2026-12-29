@@ -12,13 +12,13 @@ final class PilotPushTests: XCTestCase {
     override func tearDown() async throws { try? FileManager.default.removeItem(at: root) }
 
     private func fixture(_ transport: any PilotTransport, journal: MemoryCredentials = MemoryCredentials(),
-                         granted: Bool = true, authorization: ((Bool) async throws -> Bool)? = nil) async throws -> (PilotPushModel, PilotSession) {
+                         granted: Bool = true, register: @escaping () -> Void = {}, authorization: ((Bool) async throws -> Bool)? = nil) async throws -> (PilotPushModel, PilotSession) {
         let auth = PilotAuthClient(configuration: .test, transport: RecordingTransport([]),
             storage: MemoryCredentials(data: try JSONEncoder().encode(testSession())))
         let api = PilotAPIClient(configuration: .test, auth: auth, transport: transport)
         let session = try await auth.currentSession()
         return (PilotPushModel(api: api, journal: journal, receiptDirectory: root, environment: "sandbox", version: "7.1",
-            authorization: authorization ?? { _ in granted }, register: {}, unregister: {}), try XCTUnwrap(session))
+            authorization: authorization ?? { _ in granted }, register: register, unregister: {}), try XCTUnwrap(session))
     }
 
     func testOnlyExplicitAuthorizedAdmissionRegistersAndWritesFingerprint() async throws {
@@ -295,6 +295,162 @@ final class PilotPushTests: XCTestCase {
         XCTAssertEqual(requests[2].value(forHTTPHeaderField: "Authorization"), "Bearer access-a")
         XCTAssertEqual(try body(requests[2])["notify_push"] as? Bool, false)
         XCTAssertEqual(try body(requests[3])["notify_push"] as? Bool, true)
+    }
+
+    func testEnablingAlertsWaitsForDeviceRegistrationBeforeSavingPreference() async throws {
+        let transport = RecordingTransport([.ok(verifiedEngineeringFeed), .ok("{\"notify_push\":false}"),
+            .response(204, ""), .response(204, "")])
+        let requested = expectation(description: "Apple registration requested")
+        let (push, session) = try await fixture(transport, register: { requested.fulfill() })
+        push.admit(session, user: userA)
+        let (preference, _) = try await preferenceFixture(transport)
+        await preference.load()
+        let enabling = Task { await preference.set(true, registering: push) }
+        await fulfillment(of: [requested], timeout: 1)
+        let beforeToken = await transport.requests
+        XCTAssertEqual(beforeToken.map(\.httpMethod), ["GET", "GET"])
+        XCTAssertEqual(preference.notifyPush, false)
+        XCTAssertTrue(preference.isBusy)
+        await push.received(token)
+        await enabling.value
+        let requests = await transport.requests
+        XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET", "PUT", "PATCH"])
+        XCTAssertEqual(push.status, .ready)
+        XCTAssertEqual(preference.notifyPush, true)
+        XCTAssertFalse(preference.isBusy)
+    }
+
+    func testExistingAccountOptInStillRegistersANewPhone() async throws {
+        let transport = RecordingTransport([.ok(verifiedEngineeringFeed), .ok("{\"notify_push\":true}"), .response(204, "")])
+        let requested = expectation(description: "New phone registration requested")
+        let (push, session) = try await fixture(transport, register: { requested.fulfill() })
+        push.admit(session, user: userA)
+        let (preference, _) = try await preferenceFixture(transport)
+        await preference.load()
+        let enabling = Task { await preference.set(true, registering: push) }
+        await fulfillment(of: [requested], timeout: 1)
+        await push.received(token)
+        await enabling.value
+        let requests = await transport.requests
+        XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET", "PUT"])
+        XCTAssertEqual(push.status, .ready)
+        XCTAssertEqual(preference.notifyPush, true)
+    }
+
+    func testDeniedPhonePermissionDoesNotEnableAccountAlerts() async throws {
+        let transport = RecordingTransport([.ok(verifiedEngineeringFeed), .ok("{\"notify_push\":false}")])
+        let (push, session) = try await fixture(transport, granted: false)
+        push.admit(session, user: userA)
+        let (preference, _) = try await preferenceFixture(transport)
+        await preference.load()
+        await preference.set(true, registering: push)
+        let requests = await transport.requests
+        XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET"])
+        XCTAssertEqual(push.status, .denied)
+        XCTAssertEqual(preference.notifyPush, false)
+        XCTAssertFalse(preference.isBusy)
+    }
+
+    func testRegistrationFailureDoesNotSaveAccountPreference() async throws {
+        let transport = RecordingTransport([.ok(verifiedEngineeringFeed), .ok("{\"notify_push\":false}"),
+            .failure(URLError(.notConnectedToInternet))])
+        let requested = expectation(description: "Registration requested")
+        let (push, session) = try await fixture(transport, register: { requested.fulfill() })
+        push.admit(session, user: userA)
+        let (preference, _) = try await preferenceFixture(transport)
+        await preference.load()
+        let enabling = Task { await preference.set(true, registering: push) }
+        await fulfillment(of: [requested], timeout: 1)
+        await push.received(token)
+        await enabling.value
+        let requests = await transport.requests
+        XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET", "PUT"])
+        guard case .failed = push.status else { return XCTFail("Registration failure should be visible") }
+        XCTAssertEqual(preference.notifyPush, false)
+        XCTAssertFalse(preference.isBusy)
+    }
+
+    func testSignOutWhileWaitingForAppleDoesNotEnableAnotherAccount() async throws {
+        let transport = RecordingTransport([.ok(verifiedEngineeringFeed), .ok("{\"notify_push\":false}")])
+        let requested = expectation(description: "Registration requested")
+        let (push, session) = try await fixture(transport, register: { requested.fulfill() })
+        push.admit(session, user: userA)
+        let (preference, _) = try await preferenceFixture(transport)
+        await preference.load()
+        let enabling = Task { await preference.set(true, registering: push) }
+        await fulfillment(of: [requested], timeout: 1)
+        preference.invalidate()
+        push.leave()
+        await enabling.value
+        await push.finishCleanup()
+        await push.received(token)
+        let requests = await transport.requests
+        XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET"])
+        XCTAssertNil(preference.notifyPush)
+        XCTAssertEqual(push.status, .unavailable)
+    }
+
+    func testRegistrationWaitTimesOutAndCanRecover() async throws {
+        let transport = RecordingTransport([.response(204, "")])
+        let (push, session) = try await fixture(transport)
+        push.admit(session, user: userA)
+        let ready = await push.enableAndWait(timeout: .milliseconds(1))
+        XCTAssertFalse(ready)
+        guard case .failed = push.status else { return XCTFail("A stalled registration must not stay busy forever") }
+        await push.enable()
+        await push.received(token)
+        XCTAssertEqual(push.status, .ready)
+    }
+
+    func testTimedOutRegistrationIgnoresLateAppleTokenWithoutRetry() async throws {
+        let transport = RecordingTransport([.response(204, "")])
+        let (push, session) = try await fixture(transport)
+        push.admit(session, user: userA)
+        let ready = await push.enableAndWait(timeout: .milliseconds(1))
+        XCTAssertFalse(ready)
+        await push.received(token)
+        let requests = await transport.requests
+        XCTAssertTrue(requests.isEmpty)
+        guard case .failed = push.status else { return XCTFail("Late token must not revive a timed-out registration") }
+    }
+
+    func testTimedOutRegistrationIgnoresLateUploadSuccess() async throws {
+        let transport = PausedTransport()
+        let requested = expectation(description: "Registration requested")
+        let (push, session) = try await fixture(transport, register: { requested.fulfill() })
+        push.admit(session, user: userA)
+        let enabling = Task { await push.enableAndWait(timeout: .milliseconds(30)) }
+        await fulfillment(of: [requested], timeout: 1)
+        let upload = Task { await push.received(token) }
+        await transport.waitForRequests(1)
+        let ready = await enabling.value
+        XCTAssertFalse(ready)
+        await transport.respond(0, status: 204)
+        await upload.value
+        guard case .failed = push.status else { return XCTFail("Late upload success must not revive a timed-out registration") }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("confirmed.json").path))
+    }
+
+    func testPreferenceSaveCanRetryAfterDeviceIsAlreadyRegistered() async throws {
+        let transport = RecordingTransport([.ok(verifiedEngineeringFeed), .ok("{\"notify_push\":false}"),
+            .response(204, ""), .failure(URLError(.timedOut)), .response(204, "")])
+        let requested = expectation(description: "Registration requested")
+        let (push, session) = try await fixture(transport, register: { requested.fulfill() })
+        push.admit(session, user: userA)
+        let (preference, _) = try await preferenceFixture(transport)
+        await preference.load()
+        let enabling = Task { await preference.set(true, registering: push) }
+        await fulfillment(of: [requested], timeout: 1)
+        await push.received(token)
+        await enabling.value
+        XCTAssertEqual(push.status, .ready)
+        XCTAssertEqual(preference.notifyPush, false)
+        XCTAssertNotNil(preference.errorMessage)
+        await preference.set(true, registering: push)
+        XCTAssertEqual(preference.notifyPush, true)
+        XCTAssertNil(preference.errorMessage)
+        let requests = await transport.requests
+        XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET", "PUT", "PATCH", "PATCH"])
     }
 
     func testPushPreferenceFailedSaveRemainsUnconfirmedUntilReloaded() async throws {

@@ -23,7 +23,11 @@ final class PilotPushModel: ObservableObject {
     enum Status: Equatable {
         case unavailable, off, connecting, ready, disconnecting, denied, failed(String)
     }
-    @Published private(set) var status = Status.unavailable
+    @Published private(set) var status = Status.unavailable {
+        didSet {
+            if status != .connecting { finishRegistration(status == .ready) }
+        }
+    }
     private struct Scope: Equatable { let session: PilotSession; let user: UUID }
     private struct Binding: Codable {
         let identity: UUID
@@ -47,6 +51,9 @@ final class PilotPushModel: ObservableObject {
     var onAccessFailure: ((PilotError, PilotSession) -> Void)?
     private var generation = UUID()
     private var work: Task<Void, Never>?
+    private var awaitingRegistration = false
+    private var registrationWaiter: CheckedContinuation<Bool, Never>?
+    private var registrationDeadline: Task<Void, Never>?
 
     init(api: PilotAPIClient, journal: any PilotCredentialStorage, receiptDirectory: URL,
          environment: String?, version: String, authorization: @escaping (Bool) async throws -> Bool,
@@ -86,6 +93,36 @@ final class PilotPushModel: ObservableObject {
             guard self.scope == scope, generation == start else { return }
             try await connect(scope, prompt: true)
         }.value
+    }
+
+    func enableAndWait(timeout: Duration = .seconds(15)) async -> Bool {
+        guard let owner = scope, !awaitingRegistration else { return false }
+        if status == .ready { return true }
+        let start = generation
+        awaitingRegistration = true
+        defer { awaitingRegistration = false }
+        await enable()
+        guard scope == owner, generation == start else { return false }
+        guard status == .connecting else { return status == .ready }
+        let ready = await withCheckedContinuation { continuation in
+            registrationWaiter = continuation
+            registrationDeadline = Task { [weak self] in
+                do { try await Task.sleep(for: timeout) } catch { return }
+                guard let self, generation == start, status == .connecting else { return }
+                stopLocally()
+                try? markDisabled(for: owner)
+                status = .failed("Couldn’t finish registering this iPhone. Check your connection and try again.")
+            }
+        }
+        return ready && scope == owner && generation == start
+    }
+
+    private func finishRegistration(_ ready: Bool) {
+        registrationDeadline?.cancel()
+        registrationDeadline = nil
+        let waiter = registrationWaiter
+        registrationWaiter = nil
+        waiter?.resume(returning: ready)
     }
 
     private func connect(_ target: Scope, prompt: Bool) async throws {
@@ -336,13 +373,20 @@ final class PilotPushPreferenceModel: ObservableObject {
         }
     }
 
-    func set(_ enabled: Bool) async {
-        guard isActive, !isBusy, let current = notifyPush, current != enabled else { return }
+    func set(_ enabled: Bool, registering device: PilotPushModel? = nil) async {
+        guard isActive, !isBusy, let current = notifyPush else { return }
+        let needsRegistration = enabled && device.map { $0.status != .ready } == true
+        guard current != enabled || needsRegistration else { return }
         isBusy = true
         errorMessage = nil
         defer { isBusy = false }
         do {
+            if enabled, let device {
+                guard await device.enableAndWait(), isActive, !Task.isCancelled else { return }
+            }
+            guard isActive, !Task.isCancelled, current != enabled else { return }
             let feed = try await resolveFeedID()
+            guard isActive, !Task.isCancelled else { return }
             try await api.setPushPreference(enabled, feedID: feed, session: session)
             guard isActive else { return }
             notifyPush = enabled
