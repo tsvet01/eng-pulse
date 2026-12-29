@@ -18,6 +18,7 @@
 		A1000006 /* Summary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000006 /* Summary.swift */; };
 		A1000007 /* APIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000007 /* APIService.swift */; };
 		A1000008 /* CacheService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000008 /* CacheService.swift */; };
+		A100000A0000000000000001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A200000A0000000000000001 /* PrivacyInfo.xcprivacy */; };
 		A1000009 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A2000009 /* Assets.xcassets */; };
 		A100000A /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000B /* NotificationService.swift */; };
 		A100000D /* TTSService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000D /* TTSService.swift */; };
@@ -88,6 +89,7 @@
 		A2000006 /* Summary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Summary.swift; sourceTree = "<group>"; };
 		A2000007 /* APIService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIService.swift; sourceTree = "<group>"; };
 		A2000008 /* CacheService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CacheService.swift; sourceTree = "<group>"; };
+		A200000A0000000000000001 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		A2000009 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A200000B /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
 		A200000C /* EngPulse.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = EngPulse.entitlements; sourceTree = "<group>"; };
@@ -196,6 +198,7 @@
 				A5000006 /* Services */,
 				CP500001 /* CarPlay */,
 				A2000009 /* Assets.xcassets */,
+				A200000A0000000000000001 /* PrivacyInfo.xcprivacy */,
 				3AA66F142F65A300009104BA /* GoogleService-Info.plist */,
 				A2000010 /* Info.plist */,
 				A200000C /* EngPulse.entitlements */,
@@ -370,6 +373,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A1000009 /* Assets.xcassets in Resources */,
+				A100000A0000000000000001 /* PrivacyInfo.xcprivacy in Resources */,
 				3AA66F132F65A300009104BA /* GoogleService-Info.plist in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

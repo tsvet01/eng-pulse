@@ -122,7 +122,7 @@ struct SettingsView: View {
 
                 } else if let model = AppServices.shared.pilotAccountModel,
                           case .admitted(_, let user) = model.phase {
-                    if let push = model.push {
+                    if user.canUsePush, let push = model.push {
                         PilotPushSettings(model: push, preference: AppServices.shared.pilotReader?.pushPreference)
                     }
                     PilotAccountSettings(model: model, user: user)

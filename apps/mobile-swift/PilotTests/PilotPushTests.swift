@@ -21,6 +21,12 @@ final class PilotPushTests: XCTestCase {
             authorization: authorization ?? { _ in granted }, register: register, unregister: {}), try XCTUnwrap(session))
     }
 
+    func testOnlyAdminsSeePushWhileItIsBeingTested() {
+        for isAdmin in [true, false] {
+            XCTAssertEqual(PilotUser(id: userA, email: "pilot@example.com", isAdmin: isAdmin).canUsePush, isAdmin)
+        }
+    }
+
     func testOnlyExplicitAuthorizedAdmissionRegistersAndWritesFingerprint() async throws {
         let transport = RecordingTransport([.response(204, "")])
         let (model, session) = try await fixture(transport)
