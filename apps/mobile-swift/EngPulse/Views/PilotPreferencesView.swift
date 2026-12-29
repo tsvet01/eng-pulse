@@ -53,7 +53,7 @@ struct PilotPreferencesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DesignTokens.sectionSpacing) {
-                Text("Choose topics you enjoy and how technical you like them.")
+                Text("Everyone gets the same brief for now. Choose topics and a technical level, and we’ll use them when personal picks launch.")
                     .font(.subheadline)
                     .foregroundStyle(Color.onSurfaceVariant)
 

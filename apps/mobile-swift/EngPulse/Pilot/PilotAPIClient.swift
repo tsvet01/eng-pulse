@@ -6,6 +6,8 @@ struct PilotUser: Codable, Equatable, Sendable {
     let id: UUID
     let email: String
     let isAdmin: Bool
+    /// Daily alerts are still being tested, so invited users don't see them yet.
+    var canUsePush: Bool { isAdmin }
     enum CodingKeys: String, CodingKey {
         case id, email
         case isAdmin = "is_admin"

@@ -52,7 +52,7 @@ struct PilotFeedbackView: View {
         if record.snapshot.selection.revision > 0 || record.snapshot.brief.revision > 0 {
             return "Saved to your account."
         }
-        return "Your ratings help improve future picks and summaries."
+        return "Ratings are saved to your account. They don’t change the daily brief yet."
     }
 
     private func feedbackRow(_ aspect: PilotFeedbackAspect, title: String, detail: String) -> some View {
