@@ -73,3 +73,17 @@ path.
 For bootstrapping a brand-new box (state bucket creation, backup bucket and
 service account, first `terraform apply`, first CI deploy), follow
 [`docs/runbooks/phase0-setup.md`](../docs/runbooks/phase0-setup.md).
+
+## Backup bucket
+
+Nightly dumps go to `gs://tsvet01-pulse-backups-eu` in Frankfurt. The bucket
+deletes them after 30 days by itself, so they expire even if backups stop. It
+was created once by hand, from the repository root:
+
+```bash
+gcloud storage buckets create gs://tsvet01-pulse-backups-eu --project=tsvet01 --location=europe-west3 --uniform-bucket-level-access --public-access-prevention --lifecycle-file=infra/hetzner/backup-lifecycle.json
+gcloud storage buckets add-iam-policy-binding gs://tsvet01-pulse-backups-eu --member=serviceAccount:pulse-backup@tsvet01.iam.gserviceaccount.com --role=roles/storage.objectAdmin
+```
+
+Nothing alerts when a backup fails. Check for a dump from today with
+`gcloud storage ls -l gs://tsvet01-pulse-backups-eu/postgres/`.
