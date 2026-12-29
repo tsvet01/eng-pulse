@@ -278,14 +278,6 @@ private struct PilotPushPreferenceControl: View {
                 if model.isBusy {
                     ProgressView("Updating alerts…")
                         .font(.caption)
-                } else if model.errorMessage == nil {
-                    if !enabled {
-                        Label("Daily alerts are off", systemImage: "bell.slash")
-                            .accessibilityIdentifier("pilot.push.off")
-                    } else if device.status == .ready {
-                        Label("Daily alerts are on", systemImage: "checkmark.circle")
-                            .accessibilityIdentifier("pilot.push.on")
-                    }
                 }
             } else if model.errorMessage == nil {
                 HStack(spacing: 8) {
