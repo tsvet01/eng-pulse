@@ -71,13 +71,14 @@ Expected bill: **$0**, provided these allowances are not used up elsewhere on th
 2. **Daily job:** speech text, synthesis, FLAC, upload, repair, smoke check. The Rust and Swift text builders share test fixtures.
 3. **App playback:** download, cache, fallback, rate, pitch slider removal. Tests cover each fallback case, offline replay and the playlist.
 4. **Key removal:** `CloudTTSService`, `Info.plist`, `Secrets.xcconfig.example`, the TestFlight workflow and script, and `docs/testflight.md`. A test fails if the key name returns.
+5. **Privacy policy** (added by PR 257, in `infra/hetzner/files/Caddyfile`): replace the sentence saying the phone sends the brief's text to Google, and update the "Last updated" date. New wording: the phone downloads the audio file from Google Cloud, without account details. Prepare it with 4, but merge it only after the older builds are expired: the page goes live on merge, and those builds still send text to Google.
 
 Before a TestFlight build with 3 and 4: one real nightly run with audio, and Anton listens to it next to today's voice.
 
 **Anton's steps** (agents do not touch GCP):
 
 - Before 2 merges: confirm the Text-to-Speech API is enabled on project `tsvet01`.
-- After testers have the new build: expire the older TestFlight builds, delete the GitHub secret `GOOGLE_CLOUD_TTS_API_KEY`, then revoke the key.
+- After testers have the new build: expire the older TestFlight builds, merge the privacy policy change, delete the GitHub secret `GOOGLE_CLOUD_TTS_API_KEY`, then revoke the key.
 
 ## Not included
 
