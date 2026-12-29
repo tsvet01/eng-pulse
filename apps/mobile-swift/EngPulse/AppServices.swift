@@ -13,6 +13,7 @@ final class AppServices: ObservableObject {
     private var accountObservation: AnyCancellable?
     private var readerPreparation: Task<Void, Never>?
     private var preparingReader: PilotReaderContext?
+    private var accountRoots: [URL] = []
 
     private convenience init() {
         if PilotBuild.isEnabled, let config = try? PilotConfiguration.from() {
@@ -37,8 +38,18 @@ final class AppServices: ObservableObject {
         let feedbackRoot = feedbackRoot ?? cacheRoot?.appendingPathComponent("feedback-state")
             ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("EngPulsePilotFeedback", isDirectory: true)
+        accountRoots = [root, feedbackRoot]
         accountObservation = account.$phase.removeDuplicates().sink { [weak self] phase in
             self?.updateReader(phase, api: api, root: root, feedbackRoot: feedbackRoot)
+        }
+    }
+
+    /// Deletes the account, then everything this device saved for it.
+    func deleteAccount() async {
+        guard let account = pilotAccountModel, let identity = account.phase.session?.identity.id,
+              await account.deleteAccount() else { return }
+        for root in accountRoots {
+            try? FileManager.default.removeItem(at: root.appendingPathComponent(identity.uuidString))
         }
     }
 

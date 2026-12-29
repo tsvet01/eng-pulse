@@ -236,6 +236,30 @@ final class PilotReaderIntegrationTests: XCTestCase {
         withExtendedLifetime(observation) {}
     }
 
+    @MainActor
+    func testDeletingAnAccountRemovesOnlyItsSavedFiles() async throws {
+        let root = try root()
+        let identity = PilotIdentity(id: UUID(), email: "pilot@example.com")
+        let credentials = PilotCredentials(accessToken: "test", refreshToken: "test", expiresAt: 4102444800, identity: identity)
+        let config = PilotConfiguration(supabaseURL: URL(string: "https://auth.invalid")!, publishableKey: "public-test",
+            apiURL: URL(string: "https://api.invalid/v1")!)
+        let auth = PilotAuthClient(configuration: config, transport: UserTransport(),
+            storage: ReaderTestCredentials(data: try JSONEncoder().encode(credentials)))
+        let api = PilotAPIClient(configuration: config, auth: auth, transport: UserTransport())
+        let model = PilotAccountModel(auth: auth, api: api)
+        let services = AppServices(account: model, api: api, cacheRoot: root)
+        await model.restore()
+        let other = root.appendingPathComponent(UUID().uuidString)
+        let mine = [root, root.appendingPathComponent("feedback-state")].map { $0.appendingPathComponent(identity.id.uuidString) }
+        for directory in mine + [other] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        await services.deleteAccount()
+        XCTAssertEqual(model.phase, .signedOut)
+        for directory in mine { XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path)) }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
+    }
+
 }
 
 

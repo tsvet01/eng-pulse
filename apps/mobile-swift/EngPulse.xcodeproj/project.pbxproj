@@ -60,6 +60,7 @@
 		AD100001 /* AudioCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD200001 /* AudioCacheTests.swift */; };
 		FB100001 /* PilotFeedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB200001 /* PilotFeedback.swift */; };
 		FC100001 /* PilotPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC200001 /* PilotPreferences.swift */; };
+		AC1000020000000000000001 /* PilotAccountViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2000020000000000000001 /* PilotAccountViews.swift */; };
 		FB100002 /* PilotFeedbackView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB200002 /* PilotFeedbackView.swift */; };
 		FC100002 /* PilotPreferencesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC200002 /* PilotPreferencesView.swift */; };
 		CC100001 /* TTSRecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC200001 /* TTSRecoveryTests.swift */; };
@@ -134,6 +135,7 @@
 		AD200001 /* AudioCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioCacheTests.swift; sourceTree = "<group>"; };
 		FB200001 /* PilotFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pilot/PilotFeedback.swift; sourceTree = "<group>"; };
 		FC200001 /* PilotPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pilot/PilotPreferences.swift; sourceTree = "<group>"; };
+		AC2000020000000000000001 /* PilotAccountViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/PilotAccountViews.swift; sourceTree = "<group>"; };
 		FB200002 /* PilotFeedbackView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/PilotFeedbackView.swift; sourceTree = "<group>"; };
 		FC200002 /* PilotPreferencesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/PilotPreferencesView.swift; sourceTree = "<group>"; };
 		CC200001 /* TTSRecoveryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TTSRecoveryTests.swift; sourceTree = "<group>"; };
@@ -181,6 +183,7 @@
 				FB200001 /* PilotFeedback.swift */,
 				FC200001 /* PilotPreferences.swift */,
 				FB200002 /* PilotFeedbackView.swift */,
+				AC2000020000000000000001 /* PilotAccountViews.swift */,
 				FC200002 /* PilotPreferencesView.swift */,
 				AC200009 /* PilotFeedReader.swift */,
 				AC200003 /* PilotAPIClient.swift */,
@@ -394,6 +397,7 @@
 				FB100001 /* PilotFeedback.swift in Sources */,
 				FC100001 /* PilotPreferences.swift in Sources */,
 				FB100002 /* PilotFeedbackView.swift in Sources */,
+				AC1000020000000000000001 /* PilotAccountViews.swift in Sources */,
 				FC100002 /* PilotPreferencesView.swift in Sources */,
 				AC100009 /* PilotFeedReader.swift in Sources */,
 				AC100003 /* PilotAPIClient.swift in Sources */,

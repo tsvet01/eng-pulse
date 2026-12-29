@@ -4,6 +4,7 @@ struct PilotConfiguration: Sendable {
     let supabaseURL: URL
     let publishableKey: String
     let apiURL: URL
+    static let privacyPolicy = URL(string: "https://eng-pulse.tsvetkov.org/privacy")!
 
     static func from(bundle: Bundle = .main) throws -> Self {
         guard let key = bundle.object(forInfoDictionaryKey: "SupabasePublishableKey") as? String,

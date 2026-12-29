@@ -281,7 +281,94 @@ final class PilotAccountTests: XCTestCase {
         }
     }
 
+    func testDeletingAnAccountRemovesServerDataThenTheSignInAndSignsOut() async throws {
+        let store = MemoryCredentials(data: try JSONEncoder().encode(testSession()))
+        let admission = MemoryCredentials()
+        let authTransport = RecordingTransport([.response(204, ""), .response(403, "{}")])
+        let auth = PilotAuthClient(configuration: .test, transport: authTransport, storage: store)
+        let apiTransport = RecordingTransport([.ok(admittedUser), .ok(verifiedEngineeringFeed), .response(204, "")])
+        let model = PilotAccountModel(auth: auth, api: PilotAPIClient(configuration: .test, auth: auth, transport: apiTransport),
+            admissionStorage: admission)
+        await model.restore()
+        let deleted = await model.deleteAccount()
+        XCTAssertTrue(deleted)
+        XCTAssertEqual(model.phase, .signedOut)
+        XCTAssertNil(try store.read())
+        XCTAssertNil(try admission.read())
+        let apiRequest = await apiTransport.requests.last
+        XCTAssertEqual(apiRequest?.httpMethod, "DELETE")
+        XCTAssertEqual(apiRequest?.url?.absoluteString, "https://api.example.com/v1/me")
+        let authRequest = await authTransport.firstRequest()
+        XCTAssertEqual(authRequest?.url?.absoluteString, "https://auth.example.com/rest/v1/rpc/delete_own_account")
+        XCTAssertEqual(authRequest?.value(forHTTPHeaderField: "Authorization"), "Bearer access-a")
+    }
+
+    func testFailedDeletionKeepsTheSessionSoItCanBeRetried() async throws {
+        let store = MemoryCredentials(data: try JSONEncoder().encode(testSession()))
+        let authTransport = RecordingTransport([.response(404, "{}"), .response(204, ""), .ok("{}")])
+        let auth = PilotAuthClient(configuration: .test, transport: authTransport, storage: store)
+        let api = PilotAPIClient(configuration: .test, auth: auth, transport: RecordingTransport([
+            .response(403, "{\"error\":\"invite_required\"}"), .response(503, "{}"), .response(204, ""), .response(204, "")
+        ]))
+        let model = PilotAccountModel(auth: auth, api: api)
+        await model.restore()
+        // First the API is down, then the sign-in record can't be removed.
+        for _ in 0..<2 {
+            let deleted = await model.deleteAccount()
+            XCTAssertFalse(deleted)
+            XCTAssertNotNil(try store.read())
+            XCTAssertEqual(model.errorMessage, PilotError.unavailable.localizedDescription)
+            XCTAssertFalse(model.isBusy)
+        }
+        let deleted = await model.deleteAccount()
+        XCTAssertTrue(deleted, "A person without an invitation can delete their sign-in too")
+        XCTAssertEqual(model.phase, .signedOut)
+    }
+
+    func testReaderDenialDuringDeletionCannotStrandTheAccount() async throws {
+        let store = MemoryCredentials(data: try JSONEncoder().encode(testSession()))
+        let hook = DeletionHook()
+        let auth = PilotAuthClient(configuration: .test, transport: hook, storage: store)
+        let api = PilotAPIClient(configuration: .test, auth: auth, transport: RecordingTransport([
+            .ok(admittedUser), .ok(verifiedEngineeringFeed), .response(204, "")
+        ]))
+        let model = PilotAccountModel(auth: auth, api: api)
+        await model.restore()
+        let session = try XCTUnwrap(model.phase.session)
+        hook.duringDeletion = { model.readerFailed(.inviteRequired, session: session) }
+        let deleted = await model.deleteAccount()
+        XCTAssertTrue(deleted)
+        XCTAssertEqual(model.phase, .signedOut)
+        XCTAssertNil(try store.read())
+    }
+
+    func testAdminCreatesAnInviteThroughTheAdminRoute() async throws {
+        let auth = PilotAuthClient(configuration: .test, transport: RecordingTransport([]),
+            storage: MemoryCredentials(data: try JSONEncoder().encode(testSession())))
+        let transport = RecordingTransport([.ok(admittedUser), .ok(verifiedEngineeringFeed),
+            .response(201, "{\"code\":\"ABCD2345EFGH\",\"max_uses\":5,\"used_count\":0,\"expires_at\":null}")])
+        let model = PilotAccountModel(auth: auth, api: PilotAPIClient(configuration: .test, auth: auth, transport: transport))
+        await model.restore()
+        let code = try await model.createInvite(people: 5)
+        XCTAssertEqual(code, "ABCD2345EFGH")
+        let recorded = await transport.requests.last
+        let request = try XCTUnwrap(recorded)
+        XCTAssertEqual(request.url?.absoluteString, "https://api.example.com/admin/invites")
+        XCTAssertEqual(try body(request) as? [String: Int], ["max_uses": 5, "expires_in_days": 90])
+    }
+
 }
+
+@MainActor
+private final class DeletionHook: PilotTransport {
+    var duringDeletion: (() -> Void)?
+    func send(_ request: URLRequest) async throws -> (Data, Int) {
+        if request.url?.lastPathComponent == "delete_own_account" { duringDeletion?() }
+        return (Data(), 204)
+    }
+}
+
+private let admittedUser = "{\"id\":\"\(userA)\",\"email\":\"pilot@example.com\",\"is_admin\":true}"
 
 
 private actor MembershipTransport: PilotTransport {

@@ -1,6 +1,7 @@
 import Foundation
 
-enum PilotAPIVersion: String { case v1, v2 }
+/// First path segment of an API route.
+enum PilotAPIVersion: String { case v1, v2, admin }
 
 struct PilotUser: Codable, Equatable, Sendable {
     let id: UUID
@@ -31,6 +32,19 @@ struct PilotAPIClient: Sendable {
         guard !code.isEmpty else { throw PilotError.invalidInvite }
         let data = try JSONSerialization.data(withJSONObject: ["invite_code": code])
         return try await userRequest(path: "users", method: "POST", body: data, session: session)
+    }
+
+    /// Repeats succeed, so a lost response can be retried.
+    func deleteAccount(session: PilotSession) async throws {
+        _ = try await request(path: "me", method: "DELETE", session: session)
+    }
+
+    func createInvite(maxUses: Int, expiresInDays: Int, session: PilotSession) async throws -> String {
+        struct Invite: Decodable { let code: String }
+        let body = try JSONSerialization.data(withJSONObject: ["max_uses": maxUses, "expires_in_days": expiresInDays])
+        let data = try await response(path: "invites", method: "POST", body: body, version: .admin, session: session).data
+        guard let invite = try? JSONDecoder().decode(Invite.self, from: data) else { throw PilotError.invalidResponse }
+        return invite.code
     }
 
     private func userRequest(path: String, method: String, body: Data?, session: PilotSession) async throws -> PilotUser {

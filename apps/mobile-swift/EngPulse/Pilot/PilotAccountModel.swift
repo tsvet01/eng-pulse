@@ -38,6 +38,7 @@ final class PilotAccountModel: ObservableObject {
     private let admissionStorage: (any PilotCredentialStorage)?
     private var operation = UUID()
     private var appleAttempt: UUID?
+    private var isDeleting = false
     private struct Admission: Codable { let identity: UUID; let user: PilotUser; let feed: String }
 
     init(auth: PilotAuthClient, api: PilotAPIClient, admissionStorage: (any PilotCredentialStorage)? = nil, push: PilotPushModel? = nil) {
@@ -131,8 +132,32 @@ final class PilotAccountModel: ObservableObject {
         if operation == version { isBusy = false }
     }
 
+    /// Server data goes first: the sign-in is still needed to authorize a retry.
+    @discardableResult
+    func deleteAccount() async -> Bool {
+        guard let session = phase.session, !isBusy else { return false }
+        var deleted = false
+        isDeleting = true
+        await run {
+            self.push?.leave(session: session)
+            await self.push?.finishCleanup()
+            try await self.api.deleteAccount(session: session)
+            try await self.auth.deleteIdentity(session: session)
+        } apply: { deleted = true }
+        isDeleting = false
+        if deleted { await signOut() }
+        return deleted
+    }
+
+    /// TestFlight builds last 90 days; codes match that.
+    func createInvite(people: Int) async throws -> String {
+        guard case .admitted(let session, _) = phase else { throw PilotError.signInRequired }
+        return try await api.createInvite(maxUses: people, expiresInDays: 90, session: session)
+    }
+
     func readerFailed(_ error: PilotError, session: PilotSession) {
-        guard phase.session == session,
+        // Once the server deletes the user, reader requests fail before deletion finishes.
+        guard phase.session == session, !isDeleting,
               [.accessDenied, .inviteRequired, .signInRequired, .sessionChanged].contains(error) else { return }
         operation = UUID()
         appleAttempt = nil

@@ -129,6 +129,15 @@ actor PilotAuthClient {
         _ = try? await transport.send(request)
     }
 
+    /// Deletes the caller's sign-in record; the database function accepts no other target.
+    func deleteIdentity(session: PilotSession) async throws {
+        let token = try await accessToken(for: session)
+        var request = try authRequest(path: "delete_own_account", root: "rest/v1/rpc", body: [:])
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (_, status) = try await transport.send(request)
+        guard (200...299).contains(status) else { throw PilotError.unavailable }
+    }
+
     private func exchange(path: String, query: String? = nil, body: [String: Any]) async throws -> PilotIdentity {
         generation = UUID()
         let version = generation
@@ -174,8 +183,8 @@ actor PilotAuthClient {
         loaded = true
     }
 
-    private func authRequest(path: String, query: String? = nil, body: [String: Any]) throws -> URLRequest {
-        var components = URLComponents(url: configuration.supabaseURL.appendingPathComponent("auth/v1/\(path)"), resolvingAgainstBaseURL: false)!
+    private func authRequest(path: String, root: String = "auth/v1", query: String? = nil, body: [String: Any]) throws -> URLRequest {
+        var components = URLComponents(url: configuration.supabaseURL.appendingPathComponent("\(root)/\(path)"), resolvingAgainstBaseURL: false)!
         components.percentEncodedQuery = query
         var request = URLRequest(url: components.url!)
         request.httpMethod = "POST"
