@@ -109,9 +109,13 @@ private struct PilotSignInView: View {
                         Button("Sign out", role: .destructive) {
                             code = ""; invite = ""; email = ""; appleNonce = nil
                             Task { await model.signOut() }
-                        }.accessibilityIdentifier("pilot.signOut")
+                        }
+                        .disabled(model.isDeleting)
+                        .accessibilityIdentifier("pilot.signOut")
+                        PilotDeleteAccountButton(model: model)
                     }
                 }
+                Section { Link("Privacy policy", destination: PilotConfiguration.privacyPolicy) }
             }
             .navigationTitle("Eng Pulse")
         }

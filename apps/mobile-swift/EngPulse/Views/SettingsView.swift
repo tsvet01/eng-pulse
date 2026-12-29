@@ -125,11 +125,7 @@ struct SettingsView: View {
                     if let push = model.push {
                         PilotPushSettings(model: push, preference: AppServices.shared.pilotReader?.pushPreference)
                     }
-                    SettingsSection(title: "Account", icon: "person.crop.circle") {
-                        Text(user.email).font(.subheadline)
-                        Button("Sign out", role: .destructive) { Task { await model.signOut() } }
-                            .accessibilityIdentifier("pilot.signOut")
-                    }
+                    PilotAccountSettings(model: model, user: user)
                 }
 
                 if let context = AppServices.shared.pilotReader {
