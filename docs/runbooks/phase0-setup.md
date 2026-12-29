@@ -76,7 +76,7 @@ Set these at **Settings → Environments → production → Environment secrets*
   ```
   The output looks like `SHA256:AbCdEf...`; set that whole string as this secret. It must be the ECDSA key: `appleboy/ssh-action` negotiates ECDSA before ed25519, and a fingerprint of another key type fails with `host key fingerprint mismatch`.
 - [ ] **`PULSE_ENV`**: environment file body (see section 3 below)
-- [x] **`GCS_BACKUP_SA_JSON`**: key for `pulse-backup@tsvet01.iam.gserviceaccount.com` (objectAdmin on `tsvet01-pulse-backups` only; set 2026-09-14). Rotate with `gcloud iam service-accounts keys create` and re-set the secret.
+- [x] **`GCS_BACKUP_SA_JSON`**: key for `pulse-backup@tsvet01.iam.gserviceaccount.com` (objectAdmin on `tsvet01-pulse-backups-eu` only; key set 2026-09-14). Rotate with `gcloud iam service-accounts keys create` and re-set the secret.
 
 ---
 

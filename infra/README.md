@@ -58,6 +58,9 @@ alone does not clear browsers' cached policy.
 
 Caddyfile-only changes require CI dispatch on `main` with `deploy_api=true`
 and `deploy_agents=false`; Terraform does not update the running proxy.
+The privacy policy at `https://eng-pulse.tsvetkov.org/privacy` lives in the
+Caddyfile: update it, and its date, when the app or a provider changes what is
+collected.
 After release, check both HTTPS hosts for HSTS and HTTP-to-HTTPS redirects.
 The server ignores later `user_data` drift
 (`lifecycle.ignore_changes`), so editing those files never replaces the box;

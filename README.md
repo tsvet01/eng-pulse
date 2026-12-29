@@ -59,7 +59,7 @@ Secrets live in GCP Secret Manager (pipeline) and GitHub environments (Hetzner);
 - Model changes are verified with a real run. Published briefs use pinned `gpt-6.3-astra` with high reasoning, a 16,000-token completion budget, and a 180-second timeout. Article selection and title translation stay on Claude; other requests retain their 60-second timeout.
 - `SHADOW_MODEL=claude-opus-5-6` keeps Claude as the comparison baseline. After merging and CI deployment, the next 06:00 UTC run generates both briefs from the same article and prompt. Compare `summaries/v3/<date>.json` (Astra) with `summaries/v3-shadow/<date>.json` (Claude) in the public `tsvet01-agent-brain` GCS bucket. Shadow failures only warn; shadow briefs do not appear in the app.
 - Run `scripts/shadow-eval-report.sh 7` for pairwise results. Before this promotion, production was Claude and shadow was Astra. The Astra judge also scores Astra's production brief, so manually compare faithfulness, useful technical detail, and action quality alongside its scores.
-- Postgres backups: nightly `pg_dump` from the box to `gs://tsvet01-pulse-backups`.
+- Postgres backups: nightly `pg_dump` from the box to `gs://tsvet01-pulse-backups-eu` (Frankfurt).
 
 ## License
 
