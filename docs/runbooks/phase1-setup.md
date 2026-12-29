@@ -74,7 +74,15 @@ COMMIT;
 
 Verify the affected row counts. Subsequent authenticated API requests, including signup retries, return 403 even for an unexpired token. In-flight requests may finish. Keep the identity/email record so a fresh invite cannot link around the disabled account; do not delete it as the revocation mechanism. Revoke any shared invite the departing user knows, and ban/revoke their Supabase sessions separately. Revoke recipient/device routing in the legacy notification system through its existing process: this database flag cannot stop GCP legacy delivery or erase an offline client's cached content. Before P2 invitations, the new sender must check `users.is_active` as well as membership/preferences/device ownership.
 
-For account deletion, separately review retention and dependent records, then perform explicit cleanup in both systems. Disabling access is reversible and preserves feedback for that review. Re-enabling a user must not silently re-enable email/push preferences or device tokens.
+Disabling access is reversible and preserves feedback. Re-enabling a user must not silently re-enable email/push preferences or device tokens.
+
+## Account deletion
+
+Users delete their own account in the app: **Settings → Delete account**. The app calls `DELETE /v1/me`, which removes the user and every user-owned row, then the Supabase function `delete_own_account`, which removes the sign-in record. Backups keep the data for up to 38 days: 30 days of dumps, then 7 days of Cloud Storage soft delete. The Sign in with Apple link stays until the user removes it in iPhone Settings; revoking it from the server needs a Sign in with Apple key and is not built. A disabled account gets 403 and has to ask the operator.
+
+Install the function once per Supabase project by running [`delete_own_account.sql`](../../apps/pulse-api/supabase/delete_own_account.sql) in the SQL editor. It must exist before an app build with **Delete account** ships.
+
+For an operator deletion, run `DELETE FROM users WHERE id = :'user_id'::uuid;` after clearing `invites.created_by`, then delete the user under Supabase **Authentication → Users**.
 
 ## Pilot API compatibility
 

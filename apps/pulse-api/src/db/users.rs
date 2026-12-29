@@ -60,3 +60,17 @@ pub async fn insert_identity(
         .await
         .map(|_| ())
 }
+
+/// Deletes the user; user-owned rows cascade. Minted invites stay valid.
+pub async fn delete(pool: &PgPool, id: Uuid) -> sqlx::Result<()> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("update invites set created_by = null where created_by = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("delete from users where id = $1 and is_active")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await
+}

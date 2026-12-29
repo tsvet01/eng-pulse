@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/v1/users", post(signup))
-        .route("/v1/me", get(me))
+        .route("/v1/me", get(me).delete(delete_me))
 }
 
 #[derive(Deserialize)]
@@ -80,6 +80,21 @@ fn conflict_on_unique_violation(e: sqlx::Error) -> ApiError {
 
 async fn me(user: AuthUser) -> Json<Value> {
     Json(json!({"id": user.id, "email": user.email, "is_admin": user.is_admin}))
+}
+
+/// Deletes the caller's account. Repeats succeed so a client can retry after a
+/// lost response; a disabled account stays, or a new invite could readmit it.
+async fn delete_me(
+    State(state): State<AppState>,
+    Identity(claims): Identity,
+) -> Result<StatusCode, ApiError> {
+    if let Some(u) = users::find_by_identity(&state.pool, &claims.iss, &claims.sub).await? {
+        if !u.is_active {
+            return Err(ApiError::Forbidden);
+        }
+        users::delete(&state.pool, u.id).await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub fn user_json(u: &users::User) -> Value {
