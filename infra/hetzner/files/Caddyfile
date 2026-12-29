@@ -4,5 +4,45 @@ api.eng-pulse.tsvetkov.org {
 }
 eng-pulse.tsvetkov.org {
 	header Strict-Transport-Security "max-age=31536000"
-	respond "eng-pulse" 200
+	@privacy path /privacy /privacy/
+	handle @privacy {
+		header Content-Type "text/html; charset=utf-8"
+		header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'"
+		respond <<HTML
+			<!doctype html>
+			<html lang="en">
+			<meta charset="utf-8">
+			<meta name="viewport" content="width=device-width">
+			<meta name="color-scheme" content="light dark">
+			<title>Eng Pulse privacy policy</title>
+			<style>body { font: 1.05rem/1.6 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1.25rem }</style>
+			<h1>Eng Pulse privacy policy</h1>
+			<p>Last updated 29 December 2026</p>
+			<p>Eng Pulse is a daily engineering brief run by Anton Tsvetkov. This page explains what the iPhone app collects, why, and how to delete it.</p>
+			<h2>What we store</h2>
+			<ul>
+			<li><strong>Your account:</strong> your email address and a sign-in ID. If you hide your email with Sign in with Apple, we only get Apple's relay address. Apple may offer to share your name; we don't store it.</li>
+			<li><strong>Your choices:</strong> the ratings, interests and settings you save.</li>
+			<li><strong>Notifications:</strong> if you register your iPhone for alerts, its push token and app version.</li>
+			</ul>
+			<p>We use this only to run Eng Pulse. There are no ads, analytics or tracking, we don't sell data, and we don't keep a record of what you read. Downloaded briefs and audio stay on your phone.</p>
+			<h2>Who handles it for us</h2>
+			<ul>
+			<li><strong>Supabase</strong> (Germany) runs sign-in, and <strong>Resend</strong>, a US company, delivers sign-in emails.</li>
+			<li><strong>Hetzner</strong> (Germany) hosts our server and database.</li>
+			<li><strong>Google Cloud</strong> stores our backups in Germany.</li>
+			<li><strong>Google Text-to-Speech</strong> reads briefs aloud. When you play audio, your phone sends it the brief's text, without your account details. Google may process this outside Europe.</li>
+			<li><strong>Apple</strong> provides Sign in with Apple, notifications and TestFlight. Feedback and crash reports you share through TestFlight reach us through Apple.</li>
+			</ul>
+			<p>Services your phone connects to can see its IP address. Briefs are written by AI from public articles; your account, ratings and interests are not sent to AI providers.</p>
+			<h2>Deleting your data</h2>
+			<p>We keep your data until you delete your account. In the app, open <strong>Settings</strong> and choose <strong>Delete account</strong>, or email us. Your account, ratings and interests are deleted straight away, and copies in backups expire within 40 days. Our sign-in and email providers may keep security and delivery logs for longer.</p>
+			<h2>Contact</h2>
+			<p>To get a copy of your data, correct it, delete it or ask a question, email <a href="mailto:anton@tsvetkov.org">anton@tsvetkov.org</a>. You can also complain to your local data protection authority. If this policy changes, we'll update the date above.</p>
+			</html>
+			HTML 200
+	}
+	handle {
+		respond "eng-pulse" 200
+	}
 }
