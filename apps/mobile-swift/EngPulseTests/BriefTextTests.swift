@@ -37,4 +37,26 @@ final class BriefTextTests: XCTestCase {
     func testKeyIdeaIsUsedWhenPresent() {
         XCTAssertEqual(text(BriefText.headline(brief(key: "Use `mmap`."), title: "Title")), "Use mmap.")
     }
+
+    // Brief text is generated from other people's articles, so its links are not trusted.
+
+    func testKeyIdeaAndSectionsNeverContainLinks() {
+        let link = "Read [this](https://evil.example/login)."
+        let brief = brief(key: link, why: link, change: link)
+        let all = [BriefText.headline(brief, title: "Title")] + BriefText.paragraphs(brief)
+        XCTAssertEqual(all.count, 3)
+        for part in all {
+            XCTAssertTrue(text(part).hasSuffix("Read this."))
+            XCTAssertTrue(part.runs.allSatisfy { $0.link == nil })
+        }
+    }
+
+    func testOtherTextKeepsOnlySecureWebLinks() {
+        XCTAssertEqual(BriefText.inline("[a](https://example.com/x)").runs.compactMap(\.link), [URL(string: "https://example.com/x")])
+        for target in ["tel:123", "http://example.com", "shortcuts://run", "javascript:alert(1)", "/relative"] {
+            let result = BriefText.inline("[a](\(target))")
+            XCTAssertEqual(text(result), "a")
+            XCTAssertTrue(result.runs.allSatisfy { $0.link == nil }, target)
+        }
+    }
 }
