@@ -4,7 +4,9 @@ Pilot users are notified by push only (no email). The sender is a worker inside 
 
 ## Configure
 
-Add three secrets to `PULSE_ENV` (GitHub environment `production`); the flag itself lives in [`config/pilot-auth.json`](../../config/pilot-auth.json).
+Add all three secrets separately in the GitHub `production` environment; the flag itself lives in [`config/pilot-auth.json`](../../config/pilot-auth.json). These credentials are retained for daily delivery. The deployment combines them with the existing `PULSE_ENV` without changing its database password or pipeline token.
+
+For compatibility, the three values may instead live in `PULSE_ENV`. A complete separate set takes precedence; a partial separate set fails validation rather than mixing credentials from different sources.
 
 | Name | Value |
 |---|---|
@@ -22,7 +24,7 @@ Optional: `APNS_TOPIC` (default `org.tsvetkov.eng-pulse`), `APNS_PRODUCTION_URL`
 
 1. With the flag `false`, deploy and confirm `GET /healthz/notifications` returns 503 `{"reason":"disabled"}`. The `Pilot feed freshness` workflow accepts that state.
 2. Set `NOTIFY_PUSH_ENABLED` to `true` in `config/pilot-auth.json`, merge and deploy. The endpoint returns 200 `{"reason":"current"}`; 503 reasons are `failed` (a push failed in the last 24 h), `backlog` (a pending push waited over 30 min) and `unavailable` (database error).
-3. Pushes are queued only for a brief dated today. On a first enable there is nothing to release. Confirm receipt on a real device after the next 06:00 UTC brief.
+3. Pushes are queued when a new brief dated today is published or first imported. Existing imported history is not replayed. On a first enable there is nothing to release. Confirm receipt on a real device after the next 06:00 UTC brief becomes available.
 
 On a re-enable, rows still `pending` from before the flag was turned off are sent if they are under 12 hours old. Skip them first if that is unwanted:
 

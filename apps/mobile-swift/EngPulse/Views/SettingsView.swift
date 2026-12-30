@@ -170,7 +170,7 @@ struct SettingsView: View {
                             .fontWeight(.semibold)
                             .fontDesign(.serif)
                             .foregroundColor(.onSurface)
-                        Text("v\(appVersion)")
+                        Text("Version \(appVersion) · Build \(appBuild)")
                             .font(.caption)
                             .fontDesign(.monospaced)
                             .foregroundColor(.onSurfaceVariant)
@@ -222,6 +222,10 @@ struct SettingsView: View {
 
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+    }
+
+    private var appBuild: String {
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—"
     }
 
     private var rateLabel: String {

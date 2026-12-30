@@ -4,5 +4,5 @@
   "SUPABASE_AUDIENCE": "authenticated",
   "ADMIN_EMAIL": "anton.tsvetkov@gmail.com",
   "RECONCILE_HISTORY_ENABLED": "true",
-  "NOTIFY_PUSH_ENABLED": "false"
+  "NOTIFY_PUSH_ENABLED": "true"
 }

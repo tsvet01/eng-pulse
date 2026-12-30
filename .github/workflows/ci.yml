@@ -334,6 +334,9 @@ jobs:
     - name: Validate and prepare API runtime configuration
       env:
         PULSE_ENV: ${{ secrets.PULSE_ENV }}
+        APNS_KEY_BASE64: ${{ secrets.APNS_KEY_BASE64 }}
+        APNS_KEY_ID: ${{ secrets.APNS_KEY_ID }}
+        APNS_TEAM_ID: ${{ secrets.APNS_TEAM_ID }}
       run: |
         python3 scripts/prepare_api_env.py --config config/pilot-auth.json --output "$RUNNER_TEMP/pulse-api.env"
         { echo 'PULSE_RUNTIME_ENV<<PULSE_EOF'; cat "$RUNNER_TEMP/pulse-api.env"; echo PULSE_EOF; } >> "$GITHUB_ENV"

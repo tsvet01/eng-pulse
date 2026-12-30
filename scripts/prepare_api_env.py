@@ -17,7 +17,7 @@ PUSH_KEYS = ("APNS_KEY_BASE64", "APNS_KEY_ID", "APNS_TEAM_ID")  # required only 
 SAFE_VALUE = re.compile(r"[A-Za-z0-9_./:@,+%=\-]*", re.ASCII)
 
 
-def prepare_runtime(base, public):
+def prepare_runtime(base, public, push_secrets=None):
     if not isinstance(public, dict) or set(public) != PUBLIC_KEYS:
         raise ValueError("Public configuration must contain exactly the pilot runtime settings")
     for key, value in public.items():
@@ -45,6 +45,14 @@ def prepare_runtime(base, public):
         if key in settings:
             raise ValueError(f"PULSE_ENV duplicate key at line {number}")
         settings[key] = value
+
+    # Use one complete credential set; never mix keys from different sources.
+    supplied = {key: (push_secrets or {}).get(key, "") for key in PUSH_KEYS}
+    if any(supplied.values()):
+        if not all(supplied.values()):
+            raise ValueError("Separate APNs secrets must include all three APNS settings")
+        settings.update(supplied)
+
     for key in PRIVATE_KEYS + (PUSH_KEYS if public["NOTIFY_PUSH_ENABLED"] == "true" else ()):
         value = settings.get(key, "")
         if not value or "<" in value or ">" in value:
@@ -72,7 +80,7 @@ def main():
     args = parser.parse_args()
     try:
         public = json.loads(args.config.read_text())
-        runtime = prepare_runtime(os.environ.get("PULSE_ENV", ""), public)
+        runtime = prepare_runtime(os.environ.get("PULSE_ENV", ""), public, os.environ)
         descriptor = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(descriptor, "w") as output:
             output.write(runtime)

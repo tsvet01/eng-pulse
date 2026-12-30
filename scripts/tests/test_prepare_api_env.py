@@ -101,6 +101,45 @@ class PrepareApiEnvTest(unittest.TestCase):
     def test_push_off_does_not_need_apns_secrets(self):
         self.assertIn("NOTIFY_PUSH_ENABLED=false\n", MODULE.prepare_runtime(BASE, PUBLIC))
 
+    def test_separate_apns_secrets_preserve_other_credentials(self):
+        secrets = dict(line.split("=", 1) for line in APNS.splitlines())
+        result = MODULE.prepare_runtime(BASE, {**PUBLIC, "NOTIFY_PUSH_ENABLED": "true"}, secrets)
+        values = dict(line.split("=", 1) for line in result.splitlines())
+        self.assertEqual(values, {"POSTGRES_PASSWORD": PASSWORD, "PIPELINE_SERVICE_TOKEN": TOKEN,
+                                 "RUST_LOG": "info", **PUBLIC, "NOTIFY_PUSH_ENABLED": "true", **secrets})
+
+    def test_complete_separate_set_replaces_existing_apns_set(self):
+        secrets = dict(line.split("=", 1) for line in APNS.splitlines())
+        secrets.update(APNS_KEY_ID="NEWKEYID", APNS_TEAM_ID="NEWTEAMID")
+        result = MODULE.prepare_runtime(BASE + APNS, PUBLIC, secrets)
+        values = dict(line.split("=", 1) for line in result.splitlines())
+        for key, value in secrets.items():
+            self.assertEqual(values[key], value)
+
+    def test_partial_separate_set_never_mixes_with_existing_credentials(self):
+        secrets = dict(line.split("=", 1) for line in APNS.splitlines())
+        for missing in MODULE.PUSH_KEYS:
+            partial = {key: value for key, value in secrets.items() if key != missing}
+            for base in (BASE, BASE + APNS):
+                with self.subTest(missing=missing, existing=base != BASE), self.assertRaises(ValueError) as error:
+                    MODULE.prepare_runtime(base, PUBLIC, partial)
+                self.assertNotIn(KEY, str(error.exception))
+
+    def test_empty_separate_set_preserves_existing_apns_credentials(self):
+        empty = dict.fromkeys(MODULE.PUSH_KEYS, "")
+        self.assertEqual(MODULE.prepare_runtime(BASE + APNS, PUBLIC, empty),
+                         MODULE.prepare_runtime(BASE + APNS, PUBLIC))
+
+    def test_separate_secrets_use_the_same_validation(self):
+        secrets = dict(line.split("=", 1) for line in APNS.splitlines())
+        for changes in ({"APNS_KEY_BASE64": "invalid-key"}, {"APNS_TEAM_ID": "<team>"},
+                        {"APNS_KEY_ID": "unsafe value"}):
+            with self.subTest(field=list(changes)), self.assertRaises(ValueError) as error:
+                MODULE.prepare_runtime(BASE, {**PUBLIC, "NOTIFY_PUSH_ENABLED": "true"}, {**secrets, **changes})
+            self.assertNotIn(KEY, str(error.exception))
+            for value in changes.values():
+                self.assertNotIn(value, str(error.exception))
+
     def test_rejects_missing_empty_and_placeholder_private_fields(self):
         for base in ("", BASE.replace(f"POSTGRES_PASSWORD={PASSWORD}\n", ""),
                      BASE.replace(TOKEN, ""), BASE.replace(TOKEN, "<generate>")):
@@ -130,13 +169,27 @@ class PrepareApiEnvTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     MODULE.prepare_runtime(BASE, public)
 
-    def run_cli(self, base, output, config):
+    def run_cli(self, base, output, config, push_secrets=None):
+        env = {key: value for key, value in os.environ.items() if key not in MODULE.PUSH_KEYS}
         result = subprocess.run([sys.executable, str(SCRIPT), "--config", str(config),
                                  "--output", str(output)], text=True, capture_output=True,
-                                env={**os.environ, "PULSE_ENV": base})
+                                env={**env, "PULSE_ENV": base, **(push_secrets or {})})
         self.assertNotIn(PASSWORD, result.stdout + result.stderr)
         self.assertNotIn(TOKEN, result.stdout + result.stderr)
+        self.assertNotIn(KEY, result.stdout + result.stderr)
         return result
+
+    def test_cli_combines_separate_secrets_without_logging_them(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config, output = root / "public.json", root / "runtime.env"
+            config.write_text(json.dumps({**PUBLIC, "NOTIFY_PUSH_ENABLED": "true"}))
+            secrets = dict(line.split("=", 1) for line in APNS.splitlines())
+            result = self.run_cli(BASE, output, config, secrets)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(stat.S_IMODE(output.stat().st_mode), 0o600)
+            self.assertIn(f"APNS_KEY_BASE64={KEY}\n", output.read_text())
+            self.assertIn(f"POSTGRES_PASSWORD={PASSWORD}\n", output.read_text())
 
     def test_cli_writes_private_file_without_logging_values(self):
         with tempfile.TemporaryDirectory() as directory:
