@@ -80,6 +80,7 @@ enum DesignTokens {
     static let pillRadius: CGFloat = 20
     static let cardPadding: CGFloat = 20
     static let sectionSpacing: CGFloat = 24
+    static let pagePadding: CGFloat = 24
 }
 
 // MARK: - Time formatting

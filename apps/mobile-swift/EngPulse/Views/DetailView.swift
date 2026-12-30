@@ -376,7 +376,7 @@ struct DetailView: View {
     private func fullContentSection(_ content: String) -> some View {
         Group {
             if let brief = insightBrief {
-                InsightBriefView(brief: brief)
+                InsightBriefView(brief: brief, title: summary.title)
             } else if summary.isInsightBrief {
                 // V3 article but JSON decode failed — show a fallback
                 VStack(spacing: 12) {
