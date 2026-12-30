@@ -210,6 +210,12 @@ struct PilotFeedbackClient {
     }
 }
 
+/// A rating message worth showing. A failed refresh with nothing unsent is not one.
+struct PilotFeedbackNotice: Equatable {
+    let message: String
+    let canRetry: Bool
+}
+
 @MainActor
 final class PilotFeedbackModel: ObservableObject {
     @Published private(set) var records: [String: PilotStableFeedbackRecord] = [:]
@@ -250,19 +256,44 @@ final class PilotFeedbackModel: ObservableObject {
                 let target = PilotFeedbackTarget(identity: identity, aspect: aspect)
                 if let error = errors[target.key] { return error }
                 if records[target.key]?.migrationConflicts.isEmpty == false {
-                    return "Older ratings disagree. They are kept on this device. Choose a rating to resolve them."
+                    return Self.olderDisagreement
                 }
             }
         }
-        // Surface stranded legacy work even when its date has fallen out of the feed.
-        if let date = errors.keys.filter(PilotBriefSummary.validDate).sorted().first {
-            return "\(date): \(errors[date]!)"
+        return olderRatingsNotice(date: context.date)?.message
+    }
+    func notice(for context: PilotFeedbackContext) -> PilotFeedbackNotice? {
+        let rated = identity(for: context).map { identity in
+            PilotFeedbackAspect.allCases.compactMap { records[PilotFeedbackTarget(identity: identity, aspect: $0).key] }
+        } ?? []
+        if rated.contains(where: \.conflict) {
+            return PilotFeedbackNotice(message: "Changed on another device. Choose again.", canRetry: false)
         }
-        let conflictDates = Set(records.values.flatMap(\.migrationConflicts)).sorted()
-        if !conflictDates.isEmpty {
-            return "Older ratings for \(conflictDates.joined(separator: ", ")) disagree. They are kept on this device. Choose a rating on the affected article to resolve them."
+        if rated.contains(where: { !$0.migrationConflicts.isEmpty }) {
+            return PilotFeedbackNotice(message: Self.olderDisagreement, canRetry: false)
         }
-        return errors["storage"]
+        if rated.contains(where: { $0.pending != nil && errors[$0.target.key] != nil }) {
+            return PilotFeedbackNotice(message: "Not sent yet. Saved on this phone.", canRetry: true)
+        }
+        return olderRatingsNotice(date: context.date)
+    }
+    private static let olderDisagreement = "Older ratings disagree. They are kept on this device. Choose a rating to resolve them."
+    /// Stranded older ratings stay visible even when their date has left the feed.
+    private func olderRatingsNotice(date: String) -> PilotFeedbackNotice? {
+        if let error = errors[date] { return PilotFeedbackNotice(message: error, canRetry: true) }
+        if let other = errors.keys.filter(PilotBriefSummary.validDate).sorted().first {
+            return PilotFeedbackNotice(message: "\(other): \(errors[other]!)", canRetry: true)
+        }
+        let dates = Set(records.values.flatMap(\.migrationConflicts)).sorted()
+        if !dates.isEmpty {
+            return PilotFeedbackNotice(message: "Older ratings for \(dates.joined(separator: ", ")) disagree. They are kept on this device. Choose a rating on the affected article to resolve them.", canRetry: false)
+        }
+        return errors["storage"].map { PilotFeedbackNotice(message: $0, canRetry: true) }
+    }
+    /// An unreadable record may hold an unsent rating, so it counts as one.
+    private func hasUnsentLegacyRating(date: String) -> Bool {
+        guard let record = try? store.load(date: date) else { return true }
+        return !record.pending.isEmpty || !record.conflicts.isEmpty
     }
     private func loadBinding(context: PilotFeedbackContext) throws {
         guard isActive else { throw PilotError.sessionChanged }
@@ -423,7 +454,8 @@ final class PilotFeedbackModel: ObservableObject {
                 errors[date] = nil
             } catch {
                 if await accessFailed(error) { throw error }
-                errors[date] = "An older rating could not be matched to this article. It is kept on this device. Retry when available."
+                errors[date] = hasUnsentLegacyRating(date: date)
+                    ? "An older rating could not be matched to this article. It is kept on this device. Retry when available." : nil
             }
         }
         for target in additions.keys.sorted(by: { $0.key < $1.key }) {
