@@ -76,6 +76,17 @@ struct Summary: Identifiable, Codable, Equatable, Hashable {
             .components(separatedBy: ".").first?.capitalized ?? host
     }
 
+    /// Full site name for links, because `source` shortens "blog.cloudflare.com" to "Blog".
+    var originalHost: String? {
+        guard let host = originalUrl.flatMap(URL.init(string:))?.host else { return nil }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+
+    /// The next older brief. `all` is newest first and may have changed since this one was opened.
+    func olderBrief(in all: [Summary]) -> Summary? {
+        all.first { $0.date < date }
+    }
+
     var isInsightBrief: Bool {
         format == "insight-brief-v3"
     }

@@ -43,7 +43,7 @@ struct HomeViewContent: View {
         .navigationDestination(for: Summary.self) { summary in
             DetailView(
                 summary: summary,
-                allSummaries: filteredSummaries.contains(summary) ? filteredSummaries : [],
+                allSummaries: summariesStore.summaries,
                 cacheService: summariesStore.cacheService,
                 feedback: summariesStore.pilotFeedback
             )

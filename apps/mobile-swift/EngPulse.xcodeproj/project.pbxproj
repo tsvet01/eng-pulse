@@ -36,6 +36,8 @@
 		E1000002 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000001 /* Theme.swift */; };
 		F1000001 /* InsightBrief.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000001 /* InsightBrief.swift */; };
 		F1000002 /* InsightBriefView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000002 /* InsightBriefView.swift */; };
+		LSB100001 /* ListenButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = LSB100002 /* ListenButton.swift */; };
+		RDE100001 /* ReaderEnd.swift in Sources */ = {isa = PBXBuildFile; fileRef = RDE100002 /* ReaderEnd.swift */; };
 		DPR100001 /* DelayedProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = DPR100002 /* DelayedProgress.swift */; };
 		RDM100001 /* ReaderModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = RDM100002 /* ReaderModel.swift */; };
 		BTX100001 /* BriefText.swift in Sources */ = {isa = PBXBuildFile; fileRef = BTX100002 /* BriefText.swift */; };
@@ -61,6 +63,7 @@
 		AC100009 /* PilotFeedReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC200009 /* PilotFeedReader.swift */; };
 		AC100010 /* PilotReaderIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC200010 /* PilotReaderIntegrationTests.swift */; };
 		PC100001 /* PlaybackChromeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PC200001 /* PlaybackChromeTests.swift */; };
+		RNT100001 /* ReaderNavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = RNT100002 /* ReaderNavigationTests.swift */; };
 		RMT100001 /* ReaderModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = RMT100002 /* ReaderModelTests.swift */; };
 		BTT100001 /* BriefTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BTT100002 /* BriefTextTests.swift */; };
 		AD100001 /* AudioCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD200001 /* AudioCacheTests.swift */; };
@@ -117,6 +120,8 @@
 		E1000001 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		F2000001 /* InsightBrief.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightBrief.swift; sourceTree = "<group>"; };
 		F2000002 /* InsightBriefView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightBriefView.swift; sourceTree = "<group>"; };
+		LSB100002 /* ListenButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenButton.swift; sourceTree = "<group>"; };
+		RDE100002 /* ReaderEnd.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderEnd.swift; sourceTree = "<group>"; };
 		DPR100002 /* DelayedProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DelayedProgress.swift; sourceTree = "<group>"; };
 		RDM100002 /* ReaderModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderModel.swift; sourceTree = "<group>"; };
 		BTX100002 /* BriefText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BriefText.swift; sourceTree = "<group>"; };
@@ -142,6 +147,7 @@
 		AC200009 /* PilotFeedReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pilot/PilotFeedReader.swift; sourceTree = "<group>"; };
 		AC200010 /* PilotReaderIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotReaderIntegrationTests.swift; sourceTree = "<group>"; };
 		PC200001 /* PlaybackChromeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackChromeTests.swift; sourceTree = "<group>"; };
+		RNT100002 /* ReaderNavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderNavigationTests.swift; sourceTree = "<group>"; };
 		RMT100002 /* ReaderModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderModelTests.swift; sourceTree = "<group>"; };
 		BTT100002 /* BriefTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BriefTextTests.swift; sourceTree = "<group>"; };
 		AD200001 /* AudioCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioCacheTests.swift; sourceTree = "<group>"; };
@@ -246,6 +252,8 @@
 				C2000002 /* TTSPlayerBarView.swift */,
 				C2000004 /* TTSErrorBanner.swift */,
 				F2000002 /* InsightBriefView.swift */,
+				LSB100002 /* ListenButton.swift */,
+				RDE100002 /* ReaderEnd.swift */,
 				DPR100002 /* DelayedProgress.swift */,
 				RDM100002 /* ReaderModel.swift */,
 				BTX100002 /* BriefText.swift */,
@@ -294,6 +302,7 @@
 				CP200007 /* CarPlayContentBuilderTests.swift */,
 				CP200008 /* SpeechTextBuilderTests.swift */,
 				PC200001 /* PlaybackChromeTests.swift */,
+				RNT100002 /* ReaderNavigationTests.swift */,
 				RMT100002 /* ReaderModelTests.swift */,
 				BTT100002 /* BriefTextTests.swift */,
 				AD200001 /* AudioCacheTests.swift */,
@@ -444,6 +453,8 @@
 				E1000002 /* Theme.swift in Sources */,
 				F1000001 /* InsightBrief.swift in Sources */,
 				F1000002 /* InsightBriefView.swift in Sources */,
+				LSB100001 /* ListenButton.swift in Sources */,
+				RDE100001 /* ReaderEnd.swift in Sources */,
 				DPR100001 /* DelayedProgress.swift in Sources */,
 				RDM100001 /* ReaderModel.swift in Sources */,
 				BTX100001 /* BriefText.swift in Sources */,
@@ -469,6 +480,7 @@
 				CP100007 /* CarPlayContentBuilderTests.swift in Sources */,
 				CP100008 /* SpeechTextBuilderTests.swift in Sources */,
 				PC100001 /* PlaybackChromeTests.swift in Sources */,
+				RNT100001 /* ReaderNavigationTests.swift in Sources */,
 				RMT100001 /* ReaderModelTests.swift in Sources */,
 				BTT100001 /* BriefTextTests.swift in Sources */,
 				AD100001 /* AudioCacheTests.swift in Sources */,

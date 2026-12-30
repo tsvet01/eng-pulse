@@ -22,6 +22,7 @@ struct PilotFeedbackView: View {
                             saveError = nil
                             Task { await model.refresh(context: context) }
                         }
+                        .foregroundStyle(Color.accentColor)
                         .frame(minWidth: 44, minHeight: 44)
                         .disabled(isLocked)
                         .accessibilityIdentifier("feedback.retry")
