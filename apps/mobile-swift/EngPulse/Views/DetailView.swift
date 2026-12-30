@@ -137,13 +137,9 @@ struct DetailView: View {
 
     @EnvironmentObject private var ttsService: TTSService
     @Environment(\.openURL) private var openURL
-    @State private var fullContent: String?
-    @State private var feedbackContext: PilotFeedbackContext?
-    @State private var isLoadingContent = false
-    @State private var loadingError: String?
+    @StateObject private var reader: ReaderModel
     @State private var showInfo = false
     @State private var loadTask: Task<Void, Never>?
-    @State private var insightBrief: InsightBrief?
     @State private var savedPosition: TimeInterval?
 
     init(summary: Summary, allSummaries: [Summary] = [], cacheService: CacheService? = nil, feedback: PilotFeedbackModel? = nil) {
@@ -152,7 +148,12 @@ struct DetailView: View {
         self.currentIndex = allSummaries.firstIndex(of: summary) ?? 0
         self.cacheService = cacheService
         self.feedback = feedback
+        _reader = StateObject(wrappedValue: ReaderModel(summary: summary) {
+            try await ArticleContentLoader.loadDocument($0, cacheService: cacheService ?? CacheService())
+        })
     }
+
+    private var fullContent: String? { reader.content }
 
     // MARK: - TTS State
 
@@ -197,16 +198,19 @@ struct DetailView: View {
             VStack(alignment: .leading, spacing: 12) {
                 articleHeader
 
-                if isLoadingContent {
-                    loadingSection
-                } else if let error = loadingError {
-                    errorSection(error)
-                } else if let content = fullContent {
-                    fullContentSection(content)
+                switch reader.phase {
+                case .loading:
+                    DelayedProgress(text: "Loading…")
+                case .shown:
+                    if let brief = reader.brief { InsightBriefView(brief: brief, title: summary.title) }
+                case .unreadable:
+                    unreadableSection
+                case .failed(let message):
+                    errorSection(message)
                 }
 
                 if fullContent != nil {
-                    if let feedback, let feedbackContext {
+                    if let feedback, let feedbackContext = reader.feedbackContext {
                         PilotFeedbackView(model: feedback, context: feedbackContext)
                             .padding(.top, DesignTokens.sectionSpacing)
                     }
@@ -216,7 +220,7 @@ struct DetailView: View {
                     }
                 }
 
-                if fullContent != nil || loadingError != nil {
+                if reader.phase != .loading {
                     ArticleNavigation(allSummaries: allSummaries, currentIndex: currentIndex)
                         .padding(.top, 12)
                 }
@@ -253,7 +257,7 @@ struct DetailView: View {
         .toolbar { toolbarContent }
         .sheet(isPresented: $showInfo) { infoSheet }
         .task {
-            loadTask = Task { await loadFullContent() }
+            loadTask = Task { await reader.load() }
             savedPosition = ttsService.getSavedPosition(for: summary.url)
             await loadTask?.value
         }
@@ -323,38 +327,7 @@ struct DetailView: View {
         }
     }
 
-    // MARK: - Content Loading
-
-    private func setContent(_ content: String) {
-        fullContent = content
-        if summary.isInsightBrief, let brief = InsightBrief.decode(from: content) {
-            insightBrief = brief
-        }
-    }
-
-    private func loadFullContent() async {
-        loadingError = nil
-        let cache = cacheService ?? CacheService()
-
-        if fullContent == nil { isLoadingContent = true }
-        defer { isLoadingContent = false }
-
-        do {
-            let document = try await ArticleContentLoader.loadDocument(summary, cacheService: cache)
-            guard !Task.isCancelled else { return }
-            feedbackContext = document.feedbackContext(date: summary.date)
-            setContent(document.content)
-        } catch {
-            guard !Task.isCancelled, fullContent == nil else { return }
-            if let error = error as? URLError, error.code == .timedOut {
-                loadingError = "Request timed out. Please try again."
-            } else if let error = error as? ArticleContentLoader.LoadError {
-                loadingError = error.localizedDescription
-            } else {
-                loadingError = "Unable to load content. Check your connection."
-            }
-        }
-    }
+    // MARK: - Listening
 
     private func toggleTTS() {
         guard let content = fullContent else { return }
@@ -373,27 +346,12 @@ struct DetailView: View {
 
     // MARK: - Sections
 
-    private func fullContentSection(_ content: String) -> some View {
-        Group {
-            if let brief = insightBrief {
-                InsightBriefView(brief: brief, title: summary.title)
-            } else if summary.isInsightBrief {
-                // V3 article but JSON decode failed — show a fallback
-                VStack(spacing: 12) {
-                    Image(systemName: "doc.text.magnifyingglass")
-                        .font(.largeTitle)
-                        .foregroundColor(.onSurfaceVariant)
-                    Text("Unable to parse this brief")
-                        .font(.subheadline)
-                        .foregroundColor(.onSurfaceVariant)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 24)
-            } else {
-                MarkdownContentView(content: content)
-                    .padding(.top, 4)
-            }
-        }
+    private var unreadableSection: some View {
+        Label("Unable to parse this brief", systemImage: "doc.text.magnifyingglass")
+            .font(.subheadline)
+            .foregroundStyle(Color.onSurfaceVariant)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 24)
     }
 
     private var infoSheet: some View {
@@ -439,20 +397,6 @@ struct DetailView: View {
         .presentationDetents([.medium, .large])
     }
 
-    private var loadingSection: some View {
-        VStack(spacing: 12) {
-            ProgressView()
-                .scaleEffect(1.2)
-                .accessibilityLabel("Loading")
-            Text("Loading full summary...")
-                .font(.subheadline)
-                .foregroundColor(.onSurfaceVariant)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 32)
-        .accessibilityElement(children: .combine)
-    }
-
     private func errorSection(_ error: String) -> some View {
         VStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle")
@@ -468,7 +412,7 @@ struct DetailView: View {
                 .multilineTextAlignment(.center)
             Button {
                 loadTask?.cancel()
-                loadTask = Task { await loadFullContent() }
+                loadTask = Task { await reader.load() }
             } label: {
                 Label("Try Again", systemImage: "arrow.clockwise")
             }
