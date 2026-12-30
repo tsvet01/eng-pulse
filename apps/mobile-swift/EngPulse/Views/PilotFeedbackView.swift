@@ -18,12 +18,15 @@ struct PilotFeedbackView: View {
                         .accessibilityIdentifier("feedback.status")
                     Spacer(minLength: 8)
                     if notice.canRetry {
-                        Button("Retry") {
+                        Button {
                             saveError = nil
                             Task { await model.refresh(context: context) }
+                        } label: {
+                            Text("Retry")
+                                .foregroundStyle(Color.accentColor)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
-                        .foregroundStyle(Color.accentColor)
-                        .frame(minWidth: 44, minHeight: 44)
                         .disabled(isLocked)
                         .accessibilityIdentifier("feedback.retry")
                     }
@@ -55,8 +58,9 @@ struct PilotFeedbackView: View {
 
     private func thumb(_ aspect: PilotFeedbackAspect, value: Int, symbol: String, label: String) -> some View {
         let selected = record.displayed(aspect) == value
+        let choice = record.choice(tapping: value, aspect)
         return Button {
-            rate(selected ? nil : value, aspect: aspect)
+            rate(choice, aspect: aspect)
         } label: {
             Image(systemName: symbol + (selected ? ".fill" : ""))
                 .foregroundStyle(selected ? Color.accentColor : Color.onSurfaceVariant)
@@ -67,7 +71,7 @@ struct PilotFeedbackView: View {
         .opacity(isLocked ? 0.5 : 1)
         .accessibilityLabel(label)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityHint(selected ? "Clears your rating" : "")
+        .accessibilityHint(choice == nil ? "Clears your rating" : "")
         .accessibilityIdentifier("feedback.\(aspect.rawValue).\(value == 1 ? "up" : "down")")
     }
 

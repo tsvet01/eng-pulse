@@ -270,6 +270,25 @@ final class PilotFeedbackTests: XCTestCase {
         XCTAssertNil(model.notice(for: shown))
     }
 
+    func testTappingTheShownRatingClearsItUnlessThereIsAConflict() async throws {
+        let transport = FeedbackTransport([reply(snapshot(-1, 3)), reply(snapshot(-1, 3))])
+        let (model, _) = try await make(transport)
+        try model.set(value: 1, aspect: .selection, context: shown)
+        await model.synchronize()
+        XCTAssertEqual(model.record(for: shown).displayed(.selection), -1, "The other device's rating is shown")
+
+        let kept = model.record(for: shown).choice(tapping: -1, .selection)
+        try model.set(value: kept, aspect: .selection, context: shown)
+        await model.synchronize()
+        let requests = await transport.requests
+        XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET"], "Confirming it must not delete it")
+        XCTAssertEqual(model.record(for: shown).displayed(.selection), -1)
+        XCTAssertNil(model.notice(for: shown))
+
+        XCTAssertNil(model.record(for: shown).choice(tapping: -1, .selection))
+        XCTAssertEqual(model.record(for: shown).choice(tapping: 1, .selection), 1)
+    }
+
     func testOlderUnsentRatingKeepsItsMessage() async throws {
         try legacy(1, date: "2026-10-16")
         let (model, _) = try await make(offline())

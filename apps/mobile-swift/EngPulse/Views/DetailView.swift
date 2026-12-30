@@ -138,8 +138,10 @@ struct DetailView: View {
                 case .shown:
                     if let brief = reader.brief { InsightBriefView(brief: brief, title: summary.title) }
                 case .unreadable:
+                    Text(verbatim: summary.title).briefHeadline()
                     unreadableSection
                 case .failed(let message):
+                    Text(verbatim: summary.title).briefHeadline()
                     errorSection(message)
                 }
 

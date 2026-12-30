@@ -33,6 +33,10 @@ struct PilotFeedbackRecord: Codable, Equatable {
         if let intent = pending[aspect.rawValue] { return intent.value }
         return snapshot[aspect].value
     }
+    /// Tapping the shown rating clears it. In a conflict it confirms it instead, because the person was asked to choose.
+    func choice(tapping value: Int, _ aspect: PilotFeedbackAspect) -> Int? {
+        displayed(aspect) == value && !conflicts.contains(aspect.rawValue) ? nil : value
+    }
 }
 
 struct PilotFeedbackStore {
