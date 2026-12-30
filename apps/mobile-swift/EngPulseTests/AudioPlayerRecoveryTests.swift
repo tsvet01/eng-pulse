@@ -24,6 +24,31 @@ final class AudioPlayerRecoveryTests: XCTestCase {
         XCTAssertFalse(player.isPlaying)
     }
 
+    func testFailedSessionSetupDoesNotStopAudioThatCanPlay() async throws {
+        player = AudioPlayerService { throw NSError(domain: NSOSStatusErrorDomain, code: -50) }
+        try player.play(from: file)
+        let advancing = expectation(description: "Audio advances")
+        let observation = player.$progress.filter { $0 > 0 }.prefix(1).sink { _ in advancing.fulfill() }
+        defer { observation.cancel() }
+        await fulfillment(of: [advancing], timeout: 2)
+        player.pause()
+        try player.resume()
+        XCTAssertTrue(player.isPlaying)
+    }
+
+    func testPlaybackFailureShowsTheSessionErrorCode() {
+        player = AudioPlayerService { throw NSError(domain: NSOSStatusErrorDomain, code: -50) }
+        XCTAssertThrowsError(try player.resume()) {
+            XCTAssertTrue($0.localizedDescription.contains("-50"), $0.localizedDescription)
+        }
+    }
+
+    func testSessionUsesPlaybackWithoutRecordingOptions() throws {
+        try AudioPlayerService.activatePlaybackSession()
+        XCTAssertEqual(AVAudioSession.sharedInstance().category, .playback)
+        XCTAssertEqual(AVAudioSession.sharedInstance().categoryOptions, [])
+    }
+
     func testLateFinishFromOldPlayerCannotStopCurrentAudio() async throws {
         try player.play(from: file)
         let unrelatedOldPlayer = try AVAudioPlayer(contentsOf: file)

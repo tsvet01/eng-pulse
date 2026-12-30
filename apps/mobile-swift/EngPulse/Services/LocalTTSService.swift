@@ -25,12 +25,7 @@ class LocalTTSService: NSObject, ObservableObject {
     private func ensureAudioSession() {
         guard !sessionConfigured else { return }
         do {
-            try AVAudioSession.sharedInstance().setCategory(
-                .playback,
-                mode: .default,
-                options: [.allowBluetoothA2DP]
-            )
-            try AVAudioSession.sharedInstance().setActive(true)
+            try AudioPlayerService.activatePlaybackSession()
             sessionConfigured = true
         } catch {
             print("Audio session configuration error: \(error)")

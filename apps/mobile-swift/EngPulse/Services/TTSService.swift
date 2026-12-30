@@ -131,7 +131,7 @@ class TTSService: ObservableObject {
             self?.handleTrackFinished(clearPosition: true)
         }
         audioPlayer.onPlaybackFailed = { [weak self] in
-            self?.handleQueueItemFailure(AudioPlayerService.PlaybackError.unavailable)
+            self?.handleQueueItemFailure(AudioPlayerService.PlaybackError.unavailable())
         }
 
         audioPlayer.$isPlaying
