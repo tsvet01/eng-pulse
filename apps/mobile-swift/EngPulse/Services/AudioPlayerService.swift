@@ -6,15 +6,18 @@ import Combine
 @MainActor
 class AudioPlayerService: NSObject, ObservableObject {
     enum PlaybackError: LocalizedError {
-        case unavailable
+        case unavailable(code: Int? = nil)
 
         var errorDescription: String? {
-            "Audio could not start. Check your audio output and try again."
+            guard case .unavailable(let code?) = self else {
+                return "Audio could not start. Check your audio output and try again."
+            }
+            return "Audio could not start. Check your audio output and try again. (Code \(code))"
         }
     }
     private var audioPlayer: AVAudioPlayer?
     private var progressTimer: Timer?
-    private var sessionConfigured = false
+    private let activateSession: () throws -> Void
 
     @Published var isPlaying: Bool = false
     @Published var progress: Double = 0.0
@@ -26,33 +29,43 @@ class AudioPlayerService: NSObject, ObservableObject {
     var onPlaybackFinished: (() -> Void)?
     var onPlaybackFailed: (() -> Void)?
 
-    private func ensureAudioSession() throws {
-        if !sessionConfigured {
-            try AVAudioSession.sharedInstance().setCategory(
-                .playback,
-                mode: .default,
-                options: [.allowBluetoothA2DP]
-            )
-            sessionConfigured = true
-        }
+    init(activateSession: @escaping () throws -> Void = AudioPlayerService.activatePlaybackSession) {
+        self.activateSession = activateSession
+        super.init()
+    }
+
+    static func activatePlaybackSession() throws {
+        let session = AVAudioSession.sharedInstance()
+        // Bluetooth output is always on for playback; its option is for recording.
+        try session.setCategory(.playback, mode: .default)
         // Interruptions can deactivate an already configured session.
-        try AVAudioSession.sharedInstance().setActive(true)
+        try session.setActive(true)
+    }
+
+    /// Returns the error code if setup fails. Only the player knows whether
+    /// sound can start, so a setup error alone does not stop playback.
+    private func prepareSession() -> Int? {
+        do {
+            try activateSession()
+            return nil
+        } catch {
+            print("Audio session error: \(error)")
+            return (error as NSError).code
+        }
     }
 
     // MARK: - Playback Control
 
     func play(from url: URL) throws {
         stop()
-        do {
-            try ensureAudioSession()
-        } catch {
-            throw PlaybackError.unavailable
-        }
+        let sessionError = prepareSession()
         // Keep file/decoder errors distinct from unavailable audio output so a
         // playlist can skip an invalid article instead of stopping every item.
         let player = try AVAudioPlayer(contentsOf: url)
         player.delegate = self
-        guard player.prepareToPlay(), player.play() else { throw PlaybackError.unavailable }
+        guard player.prepareToPlay(), player.play() else {
+            throw PlaybackError.unavailable(code: sessionError)
+        }
         audioPlayer = player
         duration = player.duration
         isPlaying = true
@@ -66,15 +79,13 @@ class AudioPlayerService: NSObject, ObservableObject {
     }
 
     func resume() throws {
-        do {
-            try ensureAudioSession()
-            guard let audioPlayer, audioPlayer.play() else { throw PlaybackError.unavailable }
-            isPlaying = true
-            startProgressTimer()
-        } catch {
+        let sessionError = prepareSession()
+        guard let audioPlayer, audioPlayer.play() else {
             stop()
-            throw PlaybackError.unavailable
+            throw PlaybackError.unavailable(code: sessionError)
         }
+        isPlaying = true
+        startProgressTimer()
     }
 
     func stop() {
