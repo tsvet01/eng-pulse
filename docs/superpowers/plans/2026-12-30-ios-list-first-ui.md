@@ -18,7 +18,7 @@
 - Losing access still closes the reader. An unrecognised account-check failure on reopening still closes it (`testRefreshRejectionAndUnexpectedStatusNeverBecomeOfflineAdmission`).
 - Never call `TTSService.stop()` from a Combine observer; only from a user's tap or `invalidate()`.
 - Comments short and general. No secrets in git: `Secrets.xcconfig` and `EngPulse/GoogleService-Info.plist` stay ignored.
-- Four PRs, in order, each from `main` after the previous one merges. Turn on Auto-fix for each. Never turn on auto-merge.
+- Four PRs, in order. PR 2 was started while PR 1 was open, so it is based on PR 1's branch and moves to `main` once PR 1 merges. Turn on Auto-fix for each. Never turn on auto-merge.
 - Agents do not deploy. Anton merges and starts TestFlight.
 
 ## Review Focus
