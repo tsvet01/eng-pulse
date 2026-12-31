@@ -10,8 +10,19 @@ struct PilotFeedbackView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            row(.selection, title: "Good pick")
-            row(.brief, title: "Good summary")
+            // One line, or two when the text is large.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) {
+                    rating(.selection, "Pick")
+                    rating(.brief, "Summary")
+                }
+                Grid(alignment: .leading, horizontalSpacing: 4, verticalSpacing: 0) {
+                    GridRow { rating(.selection, "Pick") }
+                    GridRow { rating(.brief, "Summary") }
+                }
+            }
+            .font(.subheadline)
+            .disabled(isLocked)
             if let notice = saveError ?? model.notice(for: context) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(notice.message)
@@ -44,16 +55,16 @@ struct PilotFeedbackView: View {
         }
     }
 
-    private func row(_ aspect: PilotFeedbackAspect, title: String) -> some View {
+    @ViewBuilder
+    private func rating(_ aspect: PilotFeedbackAspect, _ title: String) -> some View {
+        Text(title)
+            .foregroundStyle(Color.onSurfaceVariant)
+            .fixedSize()
+            .accessibilityHidden(true)
         HStack(spacing: 0) {
-            Text(title)
-                .font(.subheadline)
-                .foregroundStyle(Color.onSurfaceVariant)
-            Spacer(minLength: 8)
-            thumb(aspect, value: 1, symbol: "hand.thumbsup", label: "\(title): yes")
-            thumb(aspect, value: -1, symbol: "hand.thumbsdown", label: "\(title): no")
+            thumb(aspect, value: 1, symbol: "hand.thumbsup", label: "Good \(title.lowercased())")
+            thumb(aspect, value: -1, symbol: "hand.thumbsdown", label: "Bad \(title.lowercased())")
         }
-        .disabled(isLocked)
     }
 
     private func thumb(_ aspect: PilotFeedbackAspect, value: Int, symbol: String, label: String) -> some View {
@@ -68,7 +79,6 @@ struct PilotFeedbackView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .opacity(isLocked ? 0.5 : 1)
         .accessibilityLabel(label)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityHint(choice == nil ? "Clears your rating" : "")

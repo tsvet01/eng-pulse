@@ -10,13 +10,7 @@ struct InsightBriefView: View {
                 .briefHeadline()
 
             ForEach(BriefText.sections(brief), id: \.title) { section in
-                if section.isAction {
-                    BriefSectionView(section: section)
-                        .padding(16)
-                        .background(Color.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                } else {
-                    BriefSectionView(section: section)
-                }
+                BriefSectionView(section: section)
             }
         }
     }

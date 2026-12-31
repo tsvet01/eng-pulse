@@ -82,11 +82,6 @@ struct Summary: Identifiable, Codable, Equatable, Hashable {
         return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 
-    /// The next older brief. `all` is newest first and may have changed since this one was opened.
-    func olderBrief(in all: [Summary]) -> Summary? {
-        all.first { $0.date < date }
-    }
-
     var isInsightBrief: Bool {
         format == "insight-brief-v3"
     }
@@ -154,17 +149,4 @@ extension Summary {
         model: "gemini-3.1-pro-preview",
         selectedBy: "gemini-3.1-pro-preview"
     )
-
-    static let previewList: [Summary] = [
-        .preview,
-        Summary(
-            date: "2025-12-26",
-            url: "https://storage.googleapis.com/tsvet01-agent-brain/summaries/gemini/2025-12-26.md",
-            title: "Package managers keep using Git as a database",
-            summarySnippet: "Using Git as a database never works out...",
-            originalUrl: "https://nesbitt.io/2025/12/24/package-managers-keep-using-git-as-a-database.html",
-            model: "gemini-3.1-pro-preview",
-            selectedBy: "gemini-3.1-pro-preview"
-        )
-    ]
 }

@@ -70,6 +70,22 @@ final class PilotReaderIntegrationTests: XCTestCase {
     }
 
     @MainActor
+    func testRatingsAndTheLinkShareOneLineOnTheNarrowestPhone() async throws {
+        let context = try await context(root: root())
+        let summary = Summary(date: "2026-12-30", url: "brief", title: "A long article title that is already in the list",
+                              originalUrl: "https://www.openwall.com/lists/1")
+        let shown = PilotFeedbackContext(date: summary.date, identity: PilotContentIdentity(articleID: UUID(), briefID: UUID()))
+        func height(_ size: DynamicTypeSize) -> CGFloat {
+            let end = ReaderEnd(summary: summary) { PilotFeedbackView(model: context.feedback, context: shown) }
+            let width = 375 - 2 * DesignTokens.pagePadding
+            return UIHostingController(rootView: end.dynamicTypeSize(size)).sizeThatFits(in: CGSize(width: width, height: 2000)).height
+        }
+        XCTAssertLessThan(height(.large), 60)
+        XCTAssertGreaterThan(height(.accessibility5), 88, "Large text gets a line for each rating")
+        context.invalidate()
+    }
+
+    @MainActor
     func testReturningReaderPublishesSavedArticlesBeforeAnyNetworkResponse() async throws {
         let root = try root()
         let identity = UUID()

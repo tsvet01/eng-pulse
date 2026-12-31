@@ -13,7 +13,7 @@ Today the key idea starts about 61% of the way down the first reader screen (old
 ## Goals
 
 - The list shows at a glance what is new and what was missed.
-- The reader starts with the key idea. Sections are easy to tell apart; only the action has a box.
+- The reader starts with the key idea. Sections are easy to tell apart.
 - A saved brief opens without a loading message.
 - Reopening the app updates the list after two waits on the network, not four. A sign-in older than about an hour adds one renewal, as today.
 
@@ -55,12 +55,12 @@ Anton ruled out C by choosing the list. B over A is Claude's proposal: it keeps 
 
 - Top bar: back · "Openwall · 30 Dec" · headphones · ••• (Info, Share, Open original).
 - Order: key idea (large serif, the VoiceOver heading), "Why it matters", "What to change", "Deep dive".
-- Each section has a small grey heading on its own line, also a VoiceOver heading. Only "What to change" sits in a soft box, because it is the part to act on. An empty section has no heading or box. No icons, coloured labels or capitals.
-- Anton chose this from three options on 31 December, after finding the first version's sections unclear on the phone. That version used run-in bold leads, which look the same as the deep dive's own bold phrases.
+- Each section has a small grey heading on its own line, also a VoiceOver heading. An empty section has no heading. No boxes, icons, coloured labels or capitals.
+- Tried on Anton's phone on 31 December and dropped: run-in bold leads (they look the same as the deep dive's own bold phrases) and a soft box around "What to change".
 - If the key idea is empty, show the article title there.
 - "What to change" renders inline Markdown. Today it shows raw backticks.
-- End: article title with "Read the original on openwall.com", the two ratings, the next older brief. The link shows the full site name, because the short one turns `blog.cloudflare.com` into "Blog". The top bar keeps the short one. The next brief comes from the full list, even after a search.
-- Ratings: "Good pick" and "Good summary", one line each. Both stay: they are stored separately, and the [personal brief design](2026-10-18-personal-daily-brief-design.md) plans to learn different things from each. Tapping a chosen thumb clears it. Thumbs are dimmed while ratings sync.
+- End: one line with the two ratings and an arrow to the original article. The title is not repeated and there is no next brief. VoiceOver reads the arrow as "Read the original on openwall.com", with the full site name.
+- Ratings: "Pick" and "Summary", each with two thumbs. Large text puts them on two lines. Both stay: they are stored separately, and the [personal brief design](2026-10-18-personal-daily-brief-design.md) plans to learn different things from each. Tapping a chosen thumb clears it. Thumbs are dimmed while ratings sync.
 - Rating messages appear only when something needs attention: a rating not sent yet after a failed sync (with Retry), a conflict (choose again), or a rating that could not be saved. A failed refresh with nothing unsent stays silent, so reading offline shows no error. Messages about older unsent ratings stay as they are.
 - Loading text appears only after 300 ms, the rule the launch screen already uses.
 - The legacy build keeps its ratings widget. Old Markdown briefs no longer reach the list in either build, so they need no work.
@@ -99,7 +99,7 @@ Four small PRs, each usable alone:
 
 ## Checks
 
-- Unit tests: labels across midnight, month and a missing day; read marks (saved, survive Clear cache, removed with the account, damaged file, separate accounts); a failed list request keeps the list; access loss still clears it; resume asks for feeds once; an account that needs an invite still gets the invite form; no rating error when offline with nothing unsent; the next brief ignores search; `PlaybackChrome` cases above.
+- Unit tests: labels across midnight, month and a missing day; read marks (saved, survive Clear cache, removed with the account, damaged file, separate accounts); a failed list request keeps the list; access loss still clears it; resume asks for feeds once; an account that needs an invite still gets the invite form; no rating error when offline with nothing unsent; the ratings and the link fit on one line at 375 pt; `PlaybackChrome` cases above.
 - Simulator, dark and light, default and largest text: list, reader, player, search with pull-to-refresh.
 - Before, from Anton's recording on 2026-12-30: opening the app from closed shows the saved list in about 0.3 s. A saved brief shows its text from the first frame of the slide. A brief not saved yet flashes loading text for about 0.1 s. Reopening to an updated list was not visible, because nothing new had arrived.
 - On Anton's phone, before and after: time from tap to text for a saved brief, and from reopening to an updated list. In airplane mode, saved briefs open with no loading text.

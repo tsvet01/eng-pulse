@@ -29,7 +29,6 @@ struct HomeViewContent: View {
         .navigationDestination(for: Summary.self) { summary in
             DetailView(
                 summary: summary,
-                allSummaries: summariesStore.summaries,
                 cacheService: summariesStore.cacheService,
                 feedback: summariesStore.pilotFeedback,
                 onShown: { summariesStore.markRead(summary) }
