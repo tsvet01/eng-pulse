@@ -6,10 +6,7 @@ struct InsightBriefView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.sectionSpacing) {
-            Text(BriefText.headline(brief, title: title))
-                .briefHeadline()
-
-            ForEach(BriefText.sections(brief), id: \.title) { section in
+            ForEach(BriefText.sections(brief, title: title), id: \.title) { section in
                 BriefSectionView(section: section)
             }
         }
@@ -21,12 +18,16 @@ private struct BriefSectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(section.title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.onSurfaceVariant)
-                .accessibilityAddTraits(.isHeader)
+            if let title = section.title {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.onSurfaceVariant)
+                    .accessibilityAddTraits(.isHeader)
+            }
 
             switch section.content {
+            case .lead(let text):
+                Text(text).briefHeadline(isHeader: section.title == nil)
             case .text(let text):
                 Text(text)
                     .font(.body)
@@ -43,11 +44,11 @@ private struct BriefSectionView: View {
 }
 
 extension View {
-    /// The first thing in the reader: the key idea, or the title when there is no key idea.
-    func briefHeadline() -> some View {
+    /// The large text at the top of the reader. It is a heading only when nothing above it names it.
+    func briefHeadline(isHeader: Bool = true) -> some View {
         font(.system(.title2, design: .serif, weight: .semibold))
             .foregroundStyle(Color.onSurface)
             .fixedSize(horizontal: false, vertical: true)
-            .accessibilityAddTraits(.isHeader)
+            .accessibilityAddTraits(isHeader ? .isHeader : [])
     }
 }

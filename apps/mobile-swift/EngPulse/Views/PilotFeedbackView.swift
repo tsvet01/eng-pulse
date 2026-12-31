@@ -1,5 +1,13 @@
 import SwiftUI
 
+extension PilotFeedbackAspect {
+    var title: String { self == .selection ? "Article" : "Summary" }
+    var choices: [(value: Int, word: String)] {
+        self == .selection ? [(1, "Useful"), (-1, "Not useful")] : [(1, "Good"), (-1, "Poor")]
+    }
+}
+
+/// Two ratings in plain words, lined up as a small table.
 struct PilotFeedbackView: View {
     @ObservedObject var model: PilotFeedbackModel
     let context: PilotFeedbackContext
@@ -10,15 +18,15 @@ struct PilotFeedbackView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // One line, or two when the text is large.
+            // Large text gets a line for each word.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 4) {
-                    rating(.selection, "Pick")
-                    rating(.brief, "Summary")
+                Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 0) {
+                    ForEach(PilotFeedbackAspect.allCases, id: \.self) { aspect in
+                        GridRow { rating(aspect) }
+                    }
                 }
-                Grid(alignment: .leading, horizontalSpacing: 4, verticalSpacing: 0) {
-                    GridRow { rating(.selection, "Pick") }
-                    GridRow { rating(.brief, "Summary") }
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(PilotFeedbackAspect.allCases, id: \.self) { rating($0) }
                 }
             }
             .font(.subheadline)
@@ -56,30 +64,34 @@ struct PilotFeedbackView: View {
     }
 
     @ViewBuilder
-    private func rating(_ aspect: PilotFeedbackAspect, _ title: String) -> some View {
-        Text(title)
+    private func rating(_ aspect: PilotFeedbackAspect) -> some View {
+        Text(aspect.title)
             .foregroundStyle(Color.onSurfaceVariant)
-            .fixedSize()
             .accessibilityHidden(true)
-        HStack(spacing: 0) {
-            thumb(aspect, value: 1, symbol: "hand.thumbsup", label: "Good \(title.lowercased())")
-            thumb(aspect, value: -1, symbol: "hand.thumbsdown", label: "Bad \(title.lowercased())")
+        ForEach(aspect.choices, id: \.value) { choice in
+            choiceButton(aspect, value: choice.value, word: choice.word)
         }
     }
 
-    private func thumb(_ aspect: PilotFeedbackAspect, value: Int, symbol: String, label: String) -> some View {
+    private func choiceButton(_ aspect: PilotFeedbackAspect, value: Int, word: String) -> some View {
         let selected = record.displayed(aspect) == value
         let choice = record.choice(tapping: value, aspect)
         return Button {
             rate(choice, aspect: aspect)
         } label: {
-            Image(systemName: symbol + (selected ? ".fill" : ""))
-                .foregroundStyle(selected ? Color.accentColor : Color.onSurfaceVariant)
-                .frame(minWidth: 44, minHeight: 44)
+            // The hidden bold copy keeps the space, so choosing a word does not move the others.
+            Text(word).fontWeight(.semibold).hidden()
+                .overlay(alignment: .leading) {
+                    Text(word)
+                        .fontWeight(selected ? .semibold : .regular)
+                        .foregroundStyle(selected ? Color.accentColor : Color.onSurface)
+                        .fixedSize()
+                }
+                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(label)
+        .accessibilityLabel("\(aspect.title): \(word)")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityHint(choice == nil ? "Clears your rating" : "")
         .accessibilityIdentifier("feedback.\(aspect.rawValue).\(value == 1 ? "up" : "down")")
