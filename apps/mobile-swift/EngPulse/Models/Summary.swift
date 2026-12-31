@@ -91,11 +91,6 @@ struct Summary: Identifiable, Codable, Equatable, Hashable {
         format == "insight-brief-v3"
     }
 
-    /// Snippet with markdown syntax stripped for clean list display.
-    var cleanSnippet: String? {
-        summarySnippet.map { TextCleaner.cleanForSpeech($0) }
-    }
-
     var modelDisplayName: String {
         guard let model = model else { return "Unknown" }
         // Show full model ID (e.g. "claude-opus-4-6", "gemini-3.1-pro-preview")

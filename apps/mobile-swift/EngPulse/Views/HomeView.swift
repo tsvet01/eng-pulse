@@ -4,41 +4,27 @@ import SwiftUI
 struct HomeViewContent: View {
     @EnvironmentObject var summariesStore: AppState
     @EnvironmentObject private var ttsService: TTSService
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var searchText = ""
-    @State private var isSearchActive = false
-    @FocusState private var searchFocused: Bool
+    @State private var query = ""
+    @State private var isSearching = false
+    @FocusState private var isFieldFocused: Bool
+    @State private var now = Date()
     @Binding var navigationPath: NavigationPath
 
-    var filteredSummaries: [Summary] {
-        var result = summariesStore.summaries
-
-        if !searchText.isEmpty {
-            result = result.filter { summary in
-                summary.title.localizedCaseInsensitiveContains(searchText) ||
-                (summary.summarySnippet ?? "").localizedCaseInsensitiveContains(searchText) ||
-                summary.source.localizedCaseInsensitiveContains(searchText)
-            }
-        }
-
-        return result
-    }
-
     var body: some View {
-        ZStack {
-            if summariesStore.isLoading && summariesStore.summaries.isEmpty {
-                SkeletonFeedView()
-            } else if let error = summariesStore.errorMessage, summariesStore.summaries.isEmpty {
+        Group {
+            if !summariesStore.summaries.isEmpty {
+                briefList
+            } else if summariesStore.isLoading {
+                DelayedProgress(text: "Loading…")
+            } else if let error = summariesStore.errorMessage {
                 ErrorView(message: error) {
                     Task { await summariesStore.refreshSummaries() }
                 }
-            } else if summariesStore.summaries.isEmpty {
-                EmptyStateView()
-
             } else {
-                summaryList
+                EmptyStateView()
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: Summary.self) { summary in
             DetailView(
@@ -54,42 +40,32 @@ struct HomeViewContent: View {
                 SettingsView()
             }
         }
-        .refreshable {
-            await summariesStore.refreshSummaries()
-        }
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                HStack(spacing: 8) {
-                    PulseMark(size: 28)
-                    Text("Eng Pulse")
-                        .font(.system(.headline, design: .serif))
-                }
-                .accessibilityElement(children: .combine)
-            }
-            ToolbarItem(placement: .navigationBarTrailing) {
-                HStack(spacing: 0) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if !summariesStore.summaries.isEmpty {
                     Button {
-                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                            isSearchActive.toggle()
-                            searchFocused = isSearchActive
-                        }
-                        if !isSearchActive { searchText = "" }
+                        isSearching.toggle()
+                        query = ""
                     } label: {
-                        Image(systemName: isSearchActive ? "xmark" : "magnifyingglass")
-                            .foregroundColor(Color.onSurfaceVariant)
-                            .frame(minWidth: 44, minHeight: 44)
+                        Image(systemName: isSearching ? "xmark" : "magnifyingglass")
+                            .foregroundStyle(Color.onSurfaceVariant)
+                            .barButtonArea()
                     }
-                    .accessibilityLabel(isSearchActive ? "Close search" : "Search")
-
-                    NavigationLink(value: "settings") {
-                        Image(systemName: "gearshape")
-                            .foregroundColor(Color.onSurfaceVariant)
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
-                    .accessibilityLabel("Settings")
+                    .accessibilityLabel(isSearching ? "Close search" : "Search")
                 }
+                NavigationLink(value: "settings") {
+                    Image(systemName: "gearshape")
+                        .foregroundStyle(Color.onSurfaceVariant)
+                        .barButtonArea()
+                }
+                .accessibilityLabel("Settings")
             }
         }
+        .safeAreaInset(edge: .top) {
+            if isSearching, !summariesStore.summaries.isEmpty { searchField }
+        }
+        // Otherwise the keyboard comes back over the results after reading one.
+        .onChange(of: navigationPath.count) { isFieldFocused = false }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 0) {
                 if let error = ttsService.errorMessage {
@@ -105,61 +81,32 @@ struct HomeViewContent: View {
                 }
             }
         }
-        .safeAreaInset(edge: .top) {
-            if isSearchActive {
-                TextField("Search summaries", text: $searchText)
-                    .focused($searchFocused)
-                    .font(.subheadline)
-                    .padding(12)
-                    .background(Color.containerLow)
-                    .clipShape(RoundedRectangle(cornerRadius: DesignTokens.cardRadius))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: DesignTokens.cardRadius)
-                            .stroke(searchFocused ? Color.accentColor.opacity(0.4) : Color.outlineVariant.opacity(0.2), lineWidth: 1)
-                    )
-                    .padding(.horizontal)
-                    .padding(.bottom, 8)
-                    .background(Color.surface)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
+        // Midnight, a new time zone, or the first opening after either.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+            now = Date()
         }
     }
 
-    private var summaryList: some View {
-        let summaries = filteredSummaries
+    private var briefList: some View {
+        let hasQuery = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let items = BriefListItem.items(for: BriefListItem.matching(query, in: summariesStore.summaries),
+                                        searching: hasQuery, now: now)
         return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                feedHeader(count: summaries.count)
-
-                if summariesStore.isOffline {
-                    Label("Offline · Showing saved articles", systemImage: "icloud.slash")
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if let status {
+                    Text(status)
                         .font(.subheadline)
                         .foregroundStyle(Color.onSurfaceVariant)
-                        .padding(.vertical, 4)
+                        .padding(.bottom, 16)
                 }
-
-                if summaries.isEmpty {
-                    ContentUnavailableView {
-                        Label("No matching articles", systemImage: "doc.text.magnifyingglass")
-                    } description: {
-                        Text("Try another title, topic, or publisher.")
-                    } actions: {
-                        Button("Clear search") {
-                            searchText = ""
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                    }
-                } else {
-                    ForEach(summaries) { summary in
-                        NavigationLink(value: summary) {
-                            SummaryCardView(summary: summary, isRated: hasFeedback(summary.url), playbackBadge: playbackBadge(for: summary.url))
-                        }
-                        .buttonStyle(.plain)
-                    }
+                if items.isEmpty {
+                    ContentUnavailableView.search(text: query)
+                }
+                ForEach(items) { item in
+                    BriefListItemView(item: item, isRead: summariesStore.isRead)
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, DesignTokens.pagePadding)
             .padding(.top, 16)
             .padding(.bottom, 24)
             .frame(maxWidth: 720)
@@ -167,24 +114,28 @@ struct HomeViewContent: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Color.surface)
+        .refreshable { await summariesStore.refreshSummaries() }
     }
 
-    private func feedHeader(count: Int) -> some View {
-        resultCount(count)
-            .padding(.bottom, 6)
+    private var searchField: some View {
+        TextField("Search", text: $query)
+            .focused($isFieldFocused)
+            .autocorrectionDisabled()
+            .submitLabel(.search)
+            .onAppear { isFieldFocused = query.isEmpty }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 44)
+            .background(Color.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .frame(maxWidth: 720 - 2 * DesignTokens.pagePadding)
+            .padding(.horizontal, DesignTokens.pagePadding)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .background(Color.surface)
     }
 
-    private func resultCount(_ count: Int) -> some View {
-        Text("\(count) \(count == 1 ? "article" : "articles")")
-            .font(.subheadline)
-            .foregroundStyle(Color.onSurfaceVariant)
-    }
-
-    private func hasFeedback(_ url: String) -> Bool {
-        guard PilotBuild.allowsLegacyServices else { return false }
-        return [FeedbackKeys.selection(url), FeedbackKeys.summary(url)].contains {
-            !(UserDefaults.standard.string(forKey: $0) ?? "").isEmpty
-        }
+    private var status: String? {
+        if summariesStore.isOffline { return "Offline · Showing saved articles" }
+        return summariesStore.didRefreshFail ? "Couldn’t refresh" : nil
     }
 
     private var playingSummary: Summary? {
@@ -202,90 +153,72 @@ struct HomeViewContent: View {
         )
     }
 
-    private func playbackBadge(for url: String) -> String? {
-        guard ttsService.currentArticleUrl == url else { return nil }
-        switch ttsService.state {
-        case .playing: return "PLAYING"
-        case .loading: return "LOADING"
-        case .paused: return "PAUSED"
-        case .stopped: return nil
-        }
-    }
-
     private func openNowPlaying() {
         guard let summary = playingSummary else { return }
         navigationPath.append(summary)
     }
 }
 
-// MARK: - Summary Card
-struct SummaryCardView: View {
-    let summary: Summary
-    var isRated: Bool = false
-    var playbackBadge: String? = nil
+// MARK: - List items
+private struct BriefListItemView: View {
+    let item: BriefListItem
+    let isRead: (Summary) -> Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 8) {
-                Text("\(summary.displayDate, format: .dateTime.month(.abbreviated).day().year()) · \(summary.source)")
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 4)
-                if isRated && playbackBadge == nil {
-                    Image(systemName: "checkmark.circle")
-                        .accessibilityLabel("Rated")
+        switch item {
+        case .large(let summary, let label):
+            link(summary, date: label) {
+                VStack(alignment: .leading, spacing: 6) {
+                    dim(label)
+                    title(summary, .system(.title2, design: .serif, weight: .semibold))
                 }
+                .padding(.bottom, 24)
             }
-            .font(.caption)
-            .foregroundStyle(Color.onSurfaceVariant)
-
-            Text(summary.title)
-                .font(.system(.title3, design: .serif, weight: .semibold))
-                .foregroundStyle(Color.onSurface)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if let snippet = summary.cleanSnippet, !snippet.isEmpty {
-                Text(snippet)
-                    .font(.subheadline)
-                    .foregroundStyle(Color.onSurfaceVariant)
-                    .lineSpacing(3)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-            }
-
-            if let playbackBadge {
-                Label(playbackBadge == "LOADING" ? "Preparing audio" : playbackBadge.capitalized,
-                      systemImage: "speaker.wave.2.fill")
-                    .font(.caption)
-                    .foregroundStyle(Color.accentColor)
+        case .month(let name, _):
+            dim(name)
+                .padding(.top, 16)
+                .padding(.bottom, 4)
+                .accessibilityAddTraits(.isHeader)
+        case .row(let summary, let day, let spokenDate):
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+            link(summary, date: spokenDate) {
+                layout {
+                    dim(day)
+                        .monospacedDigit()
+                        .frame(minWidth: 30, alignment: .leading)
+                    title(summary, .system(.body, design: .serif))
+                }
+                .padding(.vertical, 11)
             }
         }
-        .padding(.horizontal, DesignTokens.cardPadding)
-        .padding(.vertical, 16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.containerLow, in: RoundedRectangle(cornerRadius: DesignTokens.cardRadius))
-        .overlay {
-            RoundedRectangle(cornerRadius: DesignTokens.cardRadius)
-                .strokeBorder(Color.outlineVariant.opacity(0.3), lineWidth: 0.5)
-        }
-        .contentShape(RoundedRectangle(cornerRadius: DesignTokens.cardRadius))
-        .accessibilityElement(children: .combine)
     }
-}
 
-// MARK: - Loading View
-struct LoadingView: View {
-    var body: some View {
-        VStack(spacing: 16) {
-            ProgressView()
-                .scaleEffect(1.5)
-                .accessibilityLabel("Loading")
-            Text("Loading summaries...")
-                .foregroundColor(.onSurfaceVariant)
+    private func dim(_ text: String) -> some View {
+        Text(verbatim: text)
+            .font(.subheadline)
+            .foregroundStyle(Color.onSurfaceVariant)
+    }
+
+    private func title(_ summary: Summary, _ font: Font) -> some View {
+        Text(verbatim: summary.title)
+            .font(font)
+            .foregroundStyle(isRead(summary) ? Color.onSurfaceVariant : Color.onSurface)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func link(_ summary: Summary, date: String, @ViewBuilder label: () -> some View) -> some View {
+        NavigationLink(value: summary) {
+            label()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Loading summaries, please wait")
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: "\(date), \(summary.title)"))
+        .accessibilityValue(isRead(summary) ? "Read" : "")
     }
 }
 

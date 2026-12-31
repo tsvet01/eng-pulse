@@ -33,12 +33,12 @@ Anton ruled out C by choosing the list. B over A is Claude's proposal: it keeps 
 
 ## List
 
-- Top bar: settings only. The logo, app name and article count go.
+- Top bar: search and settings. The logo, app name and article count go.
 - The two newest briefs are large and equal in size. Older ones are one row each: day number, title.
 - Label on the large ones: "Today" or "Yesterday" when the brief's date matches the phone's calendar, otherwise the date ("28 December").
 - A dim month name separates rows when the month changes.
 - **Unread is bright, read is dim.** Only the colour changes, so rows never move. VoiceOver says "Read". Existing colours: `onSurface` and `onSurfaceVariant` (at least 5.7:1 contrast in both themes).
-- Search: pull down (`.searchable`). Results are plain rows. If this clashes with pull-to-refresh, use a search icon beside settings.
+- Search: an icon beside settings opens a field at the top. Results are plain rows. Pull-down search (`.searchable`) was tried and dropped: from iOS 26 it is a floating bar at the bottom that is always visible, covers the list and sits where the player goes.
 - Offline: one dim line above the list, as now.
 - A failed refresh keeps the current list and shows "Couldn't refresh" on that line. Today a non-offline error empties it (`AppState.performPilotLoad`). Losing access still closes the reader. So does an account check that fails in an unrecognised way on reopening; that rule is deliberate and tested, and stays.
 - At accessibility text sizes the day number sits above the title.
