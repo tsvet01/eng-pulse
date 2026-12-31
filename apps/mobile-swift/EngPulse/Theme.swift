@@ -66,7 +66,6 @@ extension Color {
     static var surface: Color { adaptive(dark: Dark.surface, light: Light.surface) }
     static var containerLow: Color { adaptive(dark: Dark.surfaceContainerLow, light: Light.surfaceContainerLow) }
     static var container: Color { adaptive(dark: Dark.surfaceContainer, light: Light.surfaceContainer) }
-    static var containerHigh: Color { adaptive(dark: Dark.surfaceContainerHigh, light: Light.surfaceContainerHigh) }
     static var containerHighest: Color { adaptive(dark: Dark.surfaceContainerHighest, light: Light.surfaceContainerHighest) }
     /// A soft box on the page. The light theme needs the darker shade to be visible.
     static var panel: Color { adaptive(dark: Dark.surfaceContainer, light: Light.surfaceContainerHigh) }

@@ -102,4 +102,11 @@ final class BriefListTests: XCTestCase {
         XCTAssertEqual(BriefListItem.matching("kernel", in: all).map(\.date), ["2026-12-30"])
         XCTAssertEqual(BriefListItem.matching("openwall", in: all).map(\.date), ["2026-12-29"])
     }
+
+    func testSearchFindsPublishersBehindASubdomain() {
+        let all = [brief("2026-12-30", url: "https://blog.cloudflare.com/x"), brief("2026-12-29")]
+        XCTAssertEqual(BriefListItem.matching("cloudflare", in: all).map(\.date), ["2026-12-30"])
+        XCTAssertEqual(BriefListItem.matching("com", in: all), [], "Every address ends in something like this")
+        XCTAssertEqual(BriefListItem.matching("unknown", in: all), [])
+    }
 }

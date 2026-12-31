@@ -1,5 +1,6 @@
 import XCTest
 import Combine
+import SwiftUI
 @testable import EngPulse
 
 final class PilotReaderIntegrationTests: XCTestCase {
@@ -304,6 +305,69 @@ final class PilotReaderIntegrationTests: XCTestCase {
         XCTAssertFalse(state.isRead(brief("2026-12-30")))
     }
 
+    /// The real list in a window, optionally with a brief already open.
+    @MainActor
+    private func show(_ context: PilotReaderContext, path: NavigationPath = NavigationPath()) throws -> UIWindow {
+        struct Screen: View {
+            @State var path: NavigationPath
+            var body: some View { NavigationStack(path: $path) { HomeViewContent(navigationPath: $path) } }
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: Screen(path: path)
+            .environmentObject(context.appState).environmentObject(context.ttsService))
+        window.isHidden = false
+        addTeardownBlock { @MainActor in window.isHidden = true }
+        return window
+    }
+
+    @MainActor
+    private func wait(_ reason: String, until isDone: () -> Bool) async throws {
+        for _ in 0..<60 {
+            if isDone() { return }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTFail(reason)
+    }
+
+    /// The darkest grey level (0–255) below the top bar.
+    @MainActor
+    private func darkestPixel(in window: UIWindow) -> UInt8 {
+        let size = window.bounds.size
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        var pixels = [UInt8](repeating: 255, count: Int(size.width) * Int(size.height))
+        CGContext(data: &pixels, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: Int(size.width),
+                  space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)?
+            .draw(image.cgImage!, in: CGRect(origin: .zero, size: size))
+        return pixels.dropFirst(Int(size.width) * 120).min() ?? 255
+    }
+
+    @MainActor
+    func testOpeningABriefMarksItRead() async throws {
+        let context = try await context(root: root(), transport: ListTransport([(200, Self.goodList)]))
+        try await context.reader.store.save(PilotBriefContent(content: #"{"key_idea":"Key.","deep_dive":"Deep."}"#), date: "2026-12-30")
+        await context.appState.loadSummaries()
+        let summary = try XCTUnwrap(context.appState.summaries.first)
+        _ = try show(context, path: NavigationPath([summary]))
+        try await wait("An opened brief is read") { context.appState.isRead(summary) }
+        context.invalidate()
+    }
+
+    @MainActor
+    func testTheListOnScreenDimsABriefOnceItIsRead() async throws {
+        let context = try await context(root: root(), transport: ListTransport([(200, Self.goodList)]))
+        await context.appState.loadSummaries()
+        let window = try show(context)
+        window.overrideUserInterfaceStyle = .light
+        // Only an unread title is this dark; everything else on the screen is dim.
+        try await wait("An unread title is dark") { darkestPixel(in: window) < 60 }
+        context.appState.markRead(try XCTUnwrap(context.appState.summaries.first))
+        try await wait("A read title is dim without scrolling") { darkestPixel(in: window) > 80 }
+        context.invalidate()
+    }
+
     // MARK: - A failed refresh
 
     private static let goodList = #"[{"date":"2026-12-30","article_title":"Saved","article_url":"https://example.com/a","snippet":"S"}]"#
@@ -330,6 +394,15 @@ final class PilotReaderIntegrationTests: XCTestCase {
         for _ in 1...3 { await context.appState.refreshSummaries() }
         XCTAssertTrue(context.appState.isOffline)
         XCTAssertFalse(context.appState.didRefreshFail)
+        context.invalidate()
+    }
+
+    @MainActor
+    func testFailedRefreshReplacesTheOfflineMessage() async throws {
+        let context = try await context(root: root(), transport: ListTransport([(200, Self.goodList), (503, "{}"), (200, "not-json")]))
+        for _ in 1...3 { await context.appState.refreshSummaries() }
+        XCTAssertFalse(context.appState.isOffline)
+        XCTAssertTrue(context.appState.didRefreshFail)
         context.invalidate()
     }
 

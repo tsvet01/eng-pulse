@@ -13,6 +13,13 @@ enum BriefListItem: Identifiable, Equatable {
         }
     }
 
+    var summary: Summary? {
+        switch self {
+        case .large(let summary, _), .row(let summary, _, _): summary
+        case .month: nil
+        }
+    }
+
     /// `summaries` is newest first. Dates are calendar days, so they are compared as text in the phone's time zone.
     static func items(for summaries: [Summary], searching: Bool, now: Date,
                       timeZone: TimeZone = .current, locale: Locale = .current) -> [BriefListItem] {
@@ -51,7 +58,9 @@ enum BriefListItem: Identifiable, Equatable {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return summaries }
         return summaries.filter { summary in
-            [summary.title, summary.summarySnippet ?? "", summary.source].contains { $0.localizedStandardContains(query) }
+            // "blog.cloudflare", without the ending that every address has.
+            let site = summary.originalHost?.split(separator: ".").dropLast().joined(separator: ".")
+            return [summary.title, summary.summarySnippet, site].contains { $0?.localizedStandardContains(query) == true }
         }
     }
 

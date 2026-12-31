@@ -64,8 +64,11 @@ struct HomeViewContent: View {
         .safeAreaInset(edge: .top) {
             if isSearching, !summariesStore.summaries.isEmpty { searchField }
         }
-        // Otherwise the keyboard comes back over the results after reading one.
-        .onChange(of: navigationPath.count) { isFieldFocused = false }
+        // Otherwise the keyboard comes back over the list after reading a brief.
+        .onChange(of: navigationPath.count) {
+            isFieldFocused = false
+            if query.isEmpty { isSearching = false }
+        }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 0) {
                 if let error = ttsService.errorMessage {
@@ -103,7 +106,7 @@ struct HomeViewContent: View {
                     ContentUnavailableView.search(text: query)
                 }
                 ForEach(items) { item in
-                    BriefListItemView(item: item, isRead: summariesStore.isRead)
+                    BriefListItemView(item: item, isRead: item.summary.map(summariesStore.isRead) ?? false)
                 }
             }
             .padding(.horizontal, DesignTokens.pagePadding)
@@ -162,7 +165,7 @@ struct HomeViewContent: View {
 // MARK: - List items
 private struct BriefListItemView: View {
     let item: BriefListItem
-    let isRead: (Summary) -> Bool
+    let isRead: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -192,6 +195,7 @@ private struct BriefListItemView: View {
                     title(summary, .system(.body, design: .serif))
                 }
                 .padding(.vertical, 11)
+                .frame(minHeight: 44)
             }
         }
     }
@@ -205,7 +209,7 @@ private struct BriefListItemView: View {
     private func title(_ summary: Summary, _ font: Font) -> some View {
         Text(verbatim: summary.title)
             .font(font)
-            .foregroundStyle(isRead(summary) ? Color.onSurfaceVariant : Color.onSurface)
+            .foregroundStyle(isRead ? Color.onSurfaceVariant : Color.onSurface)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -218,7 +222,7 @@ private struct BriefListItemView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(verbatim: "\(date), \(summary.title)"))
-        .accessibilityValue(isRead(summary) ? "Read" : "")
+        .accessibilityValue(isRead ? "Read" : "")
     }
 }
 
