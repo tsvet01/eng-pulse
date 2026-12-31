@@ -7,7 +7,6 @@ struct HomeViewContent: View {
     @State private var query = ""
     @State private var isSearching = false
     @FocusState private var isFieldFocused: Bool
-    @State private var now = Date()
     @Binding var navigationPath: NavigationPath
 
     var body: some View {
@@ -83,16 +82,10 @@ struct HomeViewContent: View {
                 }
             }
         }
-        // Midnight, a new time zone, or the first opening after either.
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
-            now = Date()
-        }
     }
 
     private var briefList: some View {
-        let hasQuery = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let items = BriefListItem.items(for: BriefListItem.matching(query, in: summariesStore.summaries),
-                                        searching: hasQuery, now: now)
+        let briefs = BriefList.matching(query, in: summariesStore.summaries)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if let status {
@@ -101,11 +94,11 @@ struct HomeViewContent: View {
                         .foregroundStyle(Color.onSurfaceVariant)
                         .padding(.bottom, 16)
                 }
-                if items.isEmpty {
+                if briefs.isEmpty {
                     ContentUnavailableView.search(text: query)
                 }
-                ForEach(items) { item in
-                    BriefListItemView(item: item, isRead: item.summary.map(summariesStore.isRead) ?? false)
+                ForEach(briefs) { brief in
+                    BriefRow(summary: brief, isRead: summariesStore.isRead(brief))
                 }
             }
             .padding(.horizontal, DesignTokens.pagePadding)
@@ -161,66 +154,28 @@ struct HomeViewContent: View {
     }
 }
 
-// MARK: - List items
-private struct BriefListItemView: View {
-    let item: BriefListItem
+// MARK: - Row
+private struct BriefRow: View {
+    let summary: Summary
     let isRead: Bool
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        switch item {
-        case .large(let summary, let label):
-            link(summary, date: label) {
-                VStack(alignment: .leading, spacing: 6) {
-                    dim(label)
-                    title(summary, .system(.title2, design: .serif, weight: .semibold))
-                }
-                .padding(.bottom, 24)
-            }
-        case .month(let name, _):
-            dim(name)
-                .padding(.top, 16)
-                .padding(.bottom, 4)
-                .accessibilityAddTraits(.isHeader)
-        case .row(let summary, let day, let spokenDate):
-            let layout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
-            link(summary, date: spokenDate) {
-                layout {
-                    dim(day)
-                        .monospacedDigit()
-                        .frame(minWidth: 30, alignment: .leading)
-                    title(summary, .system(.body, design: .serif))
-                }
-                .padding(.vertical, 11)
-                .frame(minHeight: 44)
-            }
-        }
-    }
-
-    private func dim(_ text: String) -> some View {
-        Text(verbatim: text)
-            .font(.subheadline)
-            .foregroundStyle(Color.onSurfaceVariant)
-    }
-
-    private func title(_ summary: Summary, _ font: Font) -> some View {
-        Text(verbatim: summary.title)
-            .font(font)
-            .foregroundStyle(isRead ? Color.onSurfaceVariant : Color.onSurface)
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func link(_ summary: Summary, date: String, @ViewBuilder label: () -> some View) -> some View {
         NavigationLink(value: summary) {
-            label()
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: summary.title)
+                    .font(.system(.title3, design: .serif))
+                    .foregroundStyle(isRead ? Color.onSurfaceVariant : Color.onSurface)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: BriefList.day(summary.date))
+                    .font(.footnote)
+                    .foregroundStyle(Color.onSurfaceVariant)
+            }
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(verbatim: "\(date), \(summary.title)"))
         .accessibilityValue(isRead ? "Read" : "")
     }
 }

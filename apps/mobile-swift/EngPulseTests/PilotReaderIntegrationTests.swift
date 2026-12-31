@@ -354,9 +354,10 @@ final class PilotReaderIntegrationTests: XCTestCase {
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
         var pixels = [UInt8](repeating: 255, count: Int(size.width) * Int(size.height))
-        CGContext(data: &pixels, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: Int(size.width),
-                  space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)?
-            .draw(image.cgImage!, in: CGRect(origin: .zero, size: size))
+        let context = CGContext(data: &pixels, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: Int(size.width),
+                                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+        context?.interpolationQuality = .none // Smoothing makes dark letters darker than their colour.
+        context?.draw(image.cgImage!, in: CGRect(origin: .zero, size: size))
         return pixels.dropFirst(Int(size.width) * 120).min() ?? 255
     }
 
@@ -378,7 +379,7 @@ final class PilotReaderIntegrationTests: XCTestCase {
         let window = try show(context)
         window.overrideUserInterfaceStyle = .light
         // Only an unread title is this dark; everything else on the screen is dim.
-        try await wait("An unread title is dark") { darkestPixel(in: window) < 60 }
+        try await wait("An unread title is dark") { (1..<60).contains(darkestPixel(in: window)) }
         context.appState.markRead(try XCTUnwrap(context.appState.summaries.first))
         try await wait("A read title is dim without scrolling") { darkestPixel(in: window) > 80 }
         context.invalidate()

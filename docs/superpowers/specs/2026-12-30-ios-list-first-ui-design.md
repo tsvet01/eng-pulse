@@ -34,14 +34,12 @@ Anton ruled out C by choosing the list. B over A is Claude's proposal: it keeps 
 ## List
 
 - Top bar: search and settings. The logo, app name and article count go.
-- The two newest briefs are large and equal in size. Older ones are one row each: day number, title.
-- Label on the large ones: "Today" or "Yesterday" when the brief's date matches the phone's calendar, otherwise the date ("28 December").
-- A dim month name separates rows when the month changes.
+- Every brief looks the same: the title, with a small dim date under it ("30 Dec"). Newest first.
+- Tried on Anton's phone on 31 December and dropped: day numbers beside the titles, month names between rows, and larger "Today" and "Yesterday" briefs.
 - **Unread is bright, read is dim.** Only the colour changes, so rows never move. VoiceOver says "Read". Existing colours: `onSurface` and `onSurfaceVariant` (at least 5.7:1 contrast in both themes).
-- Search: an icon beside settings opens a field at the top. Results are plain rows. Pull-down search (`.searchable`) was tried and dropped: from iOS 26 it is a floating bar at the bottom that is always visible, covers the list and sits where the player goes.
+- Search: an icon beside settings opens a field at the top. Results look like the list. Pull-down search (`.searchable`) was tried and dropped: from iOS 26 it is a floating bar at the bottom that is always visible, covers the list and sits where the player goes.
 - Offline: one dim line above the list, as now.
 - A failed refresh keeps the current list and shows "Couldn't refresh" on that line. Today a non-offline error empties it (`AppState.performPilotLoad`). Losing access still closes the reader. So does an account check that fails in an unrecognised way on reopening; that rule is deliberate and tested, and stays.
-- At accessibility text sizes the day number sits above the title.
 
 ### Read marks
 
@@ -93,13 +91,13 @@ Prefetch stays at five briefs.
 Four small PRs, each usable alone:
 
 1. **Reader:** layout, menu, ratings, Markdown fix, delayed loading text.
-2. **List:** rows, labels, read marks, search, keep the list on errors.
+2. **List:** rows, read marks, search, keep the list on errors.
 3. **Player:** one-line bar.
 4. **Resume:** two waits instead of four.
 
 ## Checks
 
-- Unit tests: labels across midnight, month and a missing day; read marks (saved, survive Clear cache, removed with the account, damaged file, separate accounts); a failed list request keeps the list; access loss still clears it; resume asks for feeds once; an account that needs an invite still gets the invite form; no rating error when offline with nothing unsent; the ratings and the link fit on one line at 375 pt; `PlaybackChrome` cases above.
+- Unit tests: dates in other regions, calendars and time zones; read marks (saved, survive Clear cache, removed with the account, damaged file, separate accounts); a failed list request keeps the list; access loss still clears it; resume asks for feeds once; an account that needs an invite still gets the invite form; no rating error when offline with nothing unsent; the ratings and the link fit on one line at 375 pt; `PlaybackChrome` cases above.
 - Simulator, dark and light, default and largest text: list, reader, player, search with pull-to-refresh.
 - Before, from Anton's recording on 2026-12-30: opening the app from closed shows the saved list in about 0.3 s. A saved brief shows its text from the first frame of the slide. A brief not saved yet flashes loading text for about 0.1 s. Reopening to an updated list was not visible, because nothing new had arrived.
 - On Anton's phone, before and after: time from tap to text for a saved brief, and from reopening to an updated list. In airplane mode, saved briefs open with no loading text.
