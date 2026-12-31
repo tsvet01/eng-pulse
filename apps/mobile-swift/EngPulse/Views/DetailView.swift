@@ -96,7 +96,6 @@ struct FeedbackWidget: View {
 
 struct DetailView: View {
     let summary: Summary
-    let allSummaries: [Summary]
     let cacheService: CacheService?
     let feedback: PilotFeedbackModel?
 
@@ -106,9 +105,8 @@ struct DetailView: View {
     @State private var showInfo = false
     @State private var loadTask: Task<Void, Never>?
 
-    init(summary: Summary, allSummaries: [Summary] = [], cacheService: CacheService? = nil, feedback: PilotFeedbackModel? = nil) {
+    init(summary: Summary, cacheService: CacheService? = nil, feedback: PilotFeedbackModel? = nil) {
         self.summary = summary
-        self.allSummaries = allSummaries
         self.cacheService = cacheService
         self.feedback = feedback
         _reader = StateObject(wrappedValue: ReaderModel(summary: summary) {
@@ -146,7 +144,7 @@ struct DetailView: View {
                 }
 
                 if reader.phase != .loading {
-                    ReaderEnd(summary: summary, older: summary.olderBrief(in: allSummaries)) {
+                    ReaderEnd(summary: summary) {
                         if let feedback, let context = reader.feedbackContext {
                             PilotFeedbackView(model: feedback, context: context)
                         }
@@ -306,7 +304,7 @@ struct DetailView: View {
 
 #Preview {
     NavigationStack {
-        DetailView(summary: .preview, allSummaries: Summary.previewList)
+        DetailView(summary: .preview)
     }
     .environmentObject(TTSService())
 }

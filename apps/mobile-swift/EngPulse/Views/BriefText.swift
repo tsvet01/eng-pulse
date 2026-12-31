@@ -24,15 +24,15 @@ enum BriefText {
     }
 
     static func sections(_ brief: InsightBrief) -> [BriefSection] {
-        func short(_ title: String, _ body: String?, isAction: Bool = false) -> BriefSection? {
+        func short(_ title: String, _ body: String?) -> BriefSection? {
             let body = (body ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !body.isEmpty else { return nil }
-            return BriefSection(title: title, content: .text(styled(body) { _ in false }), isAction: isAction)
+            return BriefSection(title: title, content: .text(styled(body) { _ in false }))
         }
         let hasDetail = !brief.deepDive.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return [
             short("Why it matters", brief.whyItMatters),
-            short("What to change", brief.whatToChange, isAction: true),
+            short("What to change", brief.whatToChange),
             hasDetail ? BriefSection(title: "Deep dive", content: .markdown(brief.deepDive)) : nil,
         ].compactMap { $0 }
     }
@@ -46,6 +46,4 @@ struct BriefSection {
 
     let title: String
     let content: Content
-    /// The one thing to act on, so the reader sets it apart.
-    var isAction = false
 }

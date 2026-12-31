@@ -20,7 +20,6 @@ final class BriefTextTests: XCTestCase {
     func testSectionsHaveTheirOwnHeadings() {
         let sections = BriefText.sections(brief(why: "Servers crash.", change: "Upgrade."))
         XCTAssertEqual(sections.map(\.title), ["Why it matters", "What to change", "Deep dive"])
-        XCTAssertEqual(sections.map(\.isAction), [false, true, false])
     }
 
     func testEmptySectionsAreSkipped() {
