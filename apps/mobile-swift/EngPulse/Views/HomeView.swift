@@ -45,7 +45,8 @@ struct HomeViewContent: View {
                 summary: summary,
                 allSummaries: summariesStore.summaries,
                 cacheService: summariesStore.cacheService,
-                feedback: summariesStore.pilotFeedback
+                feedback: summariesStore.pilotFeedback,
+                onShown: { summariesStore.markRead(summary) }
             )
         }
         .navigationDestination(for: String.self) { value in

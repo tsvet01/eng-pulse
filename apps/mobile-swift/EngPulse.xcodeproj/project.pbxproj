@@ -36,6 +36,7 @@
 		E1000002 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000001 /* Theme.swift */; };
 		F1000001 /* InsightBrief.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000001 /* InsightBrief.swift */; };
 		F1000002 /* InsightBriefView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2000002 /* InsightBriefView.swift */; };
+		F1000091 /* PilotReadStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000092 /* PilotReadStore.swift */; };
 		LSB100001 /* ListenButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = LSB100002 /* ListenButton.swift */; };
 		RDE100001 /* ReaderEnd.swift in Sources */ = {isa = PBXBuildFile; fileRef = RDE100002 /* ReaderEnd.swift */; };
 		DPR100001 /* DelayedProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = DPR100002 /* DelayedProgress.swift */; };
@@ -120,6 +121,7 @@
 		E1000001 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		F2000001 /* InsightBrief.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightBrief.swift; sourceTree = "<group>"; };
 		F2000002 /* InsightBriefView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightBriefView.swift; sourceTree = "<group>"; };
+		F1000092 /* PilotReadStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pilot/PilotReadStore.swift; sourceTree = "<group>"; };
 		LSB100002 /* ListenButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenButton.swift; sourceTree = "<group>"; };
 		RDE100002 /* ReaderEnd.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderEnd.swift; sourceTree = "<group>"; };
 		DPR100002 /* DelayedProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DelayedProgress.swift; sourceTree = "<group>"; };
@@ -204,6 +206,7 @@
 				AC2000020000000000000001 /* PilotAccountViews.swift */,
 				FC200002 /* PilotPreferencesView.swift */,
 				AC200009 /* PilotFeedReader.swift */,
+				F1000092 /* PilotReadStore.swift */,
 				AC200003 /* PilotAPIClient.swift */,
 				AC200002 /* PilotAuthClient.swift */,
 				AC200001 /* PilotHTTP.swift */,
@@ -428,6 +431,7 @@
 				AC1000020000000000000001 /* PilotAccountViews.swift in Sources */,
 				FC100002 /* PilotPreferencesView.swift in Sources */,
 				AC100009 /* PilotFeedReader.swift in Sources */,
+				F1000091 /* PilotReadStore.swift in Sources */,
 				AC100003 /* PilotAPIClient.swift in Sources */,
 				AC100002 /* PilotAuthClient.swift in Sources */,
 				AC100001 /* PilotHTTP.swift in Sources */,

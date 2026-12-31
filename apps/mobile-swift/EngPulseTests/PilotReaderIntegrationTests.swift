@@ -3,6 +3,8 @@ import Combine
 @testable import EngPulse
 
 final class PilotReaderIntegrationTests: XCTestCase {
+    private var auth: PilotAuthClient!
+
     @MainActor
     func testFeedbackIsBoundToReaderLifetimeAndSurvivesMediaCacheClear() async throws {
         let root = try root()
@@ -152,15 +154,16 @@ final class PilotReaderIntegrationTests: XCTestCase {
         } catch { XCTAssertEqual(error as? PilotError, .accessDenied) }
     }
     @MainActor
-    private func context(root: URL, user: UUID = UUID()) async throws -> PilotReaderContext {
+    private func context(root: URL, user: UUID = UUID(), transport: PilotTransport = OfflineTransport()) async throws -> PilotReaderContext {
         let identity = PilotIdentity(id: UUID(), email: "pilot@example.com")
         let credentials = PilotCredentials(accessToken: "test", refreshToken: "test", expiresAt: 4102444800, identity: identity)
         let config = PilotConfiguration(supabaseURL: URL(string: "https://auth.invalid")!, publishableKey: "public-test",
             apiURL: URL(string: "https://api.invalid/v1")!)
         let auth = PilotAuthClient(configuration: config, transport: OfflineTransport(),
             storage: ReaderTestCredentials(data: try JSONEncoder().encode(credentials)))
+        self.auth = auth
         let session = try await auth.currentSession()
-        return PilotReaderContext(api: PilotAPIClient(configuration: config, auth: auth, transport: OfflineTransport()),
+        return PilotReaderContext(api: PilotAPIClient(configuration: config, auth: auth, transport: transport),
             session: try XCTUnwrap(session), user: PilotUser(id: user, email: "pilot@example.com", isAdmin: false), root: root)
     }
 
@@ -254,12 +257,113 @@ final class PilotReaderIntegrationTests: XCTestCase {
         for directory in mine + [other] {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         }
+        let readMarks = PilotReadStore(root: mine[1].deletingLastPathComponent(), identity: identity.id,
+            user: try XCTUnwrap(UUID(uuidString: "11111111-1111-1111-1111-111111111111")))
+        try readMarks.save(["2026-12-30"])
         await services.deleteAccount()
         XCTAssertEqual(model.phase, .signedOut)
         for directory in mine { XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path)) }
+        XCTAssertEqual(readMarks.load(), [])
         XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
     }
 
+    // MARK: - Read marks
+
+    private func brief(_ date: String) -> Summary { Summary(date: date, url: date, title: "Title") }
+
+    @MainActor
+    func testReadMarksSurviveClearCacheAndARestart() async throws {
+        let root = try root()
+        let context = try await context(root: root)
+        context.appState.markRead(brief("2026-12-30"))
+        XCTAssertTrue(context.appState.isRead(brief("2026-12-30")))
+        XCTAssertFalse(context.appState.isRead(brief("2026-12-29")))
+        await context.appState.clearCache()
+        let store = PilotReadStore(root: root.appendingPathComponent("feedback-state"),
+            identity: context.session.identity.id, user: context.user.id)
+        XCTAssertEqual(store.load(), ["2026-12-30"])
+        XCTAssertTrue(AppState(readStore: store).isRead(brief("2026-12-30")), "The first list after a restart is already right")
+    }
+
+    @MainActor
+    func testReadMarkAfterSignOutIsNotWritten() async throws {
+        let root = try root()
+        let context = try await context(root: root)
+        context.appState.markRead(brief("2026-12-29"))
+        context.invalidate()
+        context.appState.markRead(brief("2026-12-30"))
+        XCTAssertFalse(context.appState.isRead(brief("2026-12-30")))
+        XCTAssertEqual(PilotReadStore(root: root.appendingPathComponent("feedback-state"),
+            identity: context.session.identity.id, user: context.user.id).load(), ["2026-12-29"])
+    }
+
+    @MainActor
+    func testLegacyListHasNoReadMarks() {
+        let state = AppState()
+        state.markRead(brief("2026-12-30"))
+        XCTAssertFalse(state.isRead(brief("2026-12-30")))
+    }
+
+    // MARK: - A failed refresh
+
+    private static let goodList = #"[{"date":"2026-12-30","article_title":"Saved","article_url":"https://example.com/a","snippet":"S"}]"#
+
+    @MainActor
+    func testUnreadableListReplyKeepsTheList() async throws {
+        let context = try await context(root: root(), transport: ListTransport([(200, Self.goodList), (200, "not-json"), (200, Self.goodList)]))
+        await context.appState.loadSummaries()
+        XCTAssertEqual(context.appState.summaries.map(\.title), ["Saved"])
+        XCTAssertFalse(context.appState.didRefreshFail)
+        await context.appState.refreshSummaries()
+        XCTAssertEqual(context.appState.summaries.map(\.title), ["Saved"])
+        XCTAssertTrue(context.appState.didRefreshFail)
+        XCTAssertFalse(context.appState.isOffline)
+        XCTAssertNil(context.appState.errorMessage)
+        await context.appState.refreshSummaries()
+        XCTAssertFalse(context.appState.didRefreshFail, "The next good refresh clears the message")
+        context.invalidate()
+    }
+
+    @MainActor
+    func testOfflineReplacesTheFailedRefreshMessage() async throws {
+        let context = try await context(root: root(), transport: ListTransport([(200, Self.goodList), (200, "not-json"), (503, "{}")]))
+        for _ in 1...3 { await context.appState.refreshSummaries() }
+        XCTAssertTrue(context.appState.isOffline)
+        XCTAssertFalse(context.appState.didRefreshFail)
+        context.invalidate()
+    }
+
+    @MainActor
+    func testFailedFirstLoadStillShowsTheError() async throws {
+        let context = try await context(root: root(), transport: ListTransport([(200, "not-json")]))
+        await context.appState.loadSummaries()
+        XCTAssertTrue(context.appState.summaries.isEmpty)
+        XCTAssertNotNil(context.appState.errorMessage)
+        XCTAssertFalse(context.appState.didRefreshFail)
+        context.invalidate()
+    }
+
+    @MainActor
+    func testLostAccessStillEmptiesTheList() async throws {
+        let context = try await context(root: root(), transport: ListTransport([(200, Self.goodList), (403, "{}")]))
+        await context.appState.loadSummaries()
+        await context.appState.refreshSummaries()
+        XCTAssertTrue(context.appState.summaries.isEmpty)
+        XCTAssertFalse(context.appState.didRefreshFail)
+        XCTAssertFalse(context.reader.isActive)
+        context.invalidate()
+    }
+
+    @MainActor
+    func testChangedSignInStillEmptiesTheList() async throws {
+        let context = try await context(root: root(), transport: ListTransport([(200, Self.goodList)]))
+        await context.appState.loadSummaries()
+        try? await auth.signOut()
+        await context.appState.refreshSummaries()
+        XCTAssertTrue(context.appState.summaries.isEmpty, "Another person's list must not stay on screen")
+        XCTAssertFalse(context.appState.didRefreshFail)
+        context.invalidate()
+    }
 }
 
 
@@ -297,5 +401,21 @@ private actor StartupTransport: PilotTransport {
     }
     func respond(status: Int) {
         pending?.resume(returning: (Data("{}".utf8), status)); pending = nil
+    }
+}
+
+/// Answers each list request with the next reply.
+private actor ListTransport: PilotTransport {
+    private var replies: [(Int, String)]
+    init(_ replies: [(Int, String)]) { self.replies = replies }
+    func send(_ request: URLRequest) async throws -> (Data, Int) {
+        switch request.url?.lastPathComponent {
+        case "feeds":
+            return (Data(#"[{"id":"33333333-3333-3333-3333-333333333333","slug":"engineering","is_active":true,"member":true}]"#.utf8), 200)
+        case "briefs" where !replies.isEmpty:
+            let reply = replies.removeFirst()
+            return (Data(reply.1.utf8), reply.0)
+        default: throw URLError(.notConnectedToInternet)
+        }
     }
 }

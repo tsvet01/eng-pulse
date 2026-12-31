@@ -207,8 +207,12 @@ final class PilotFeedReader {
             throw error
         }
     }
+    static func losesAccess(_ error: Error) -> Bool {
+        guard let error = error as? PilotError else { return false }
+        return [.accessDenied, .inviteRequired, .signInRequired, .sessionChanged].contains(error)
+    }
     private func accessFailed(_ error: Error) async {
-        if let error = error as? PilotError, [.accessDenied, .inviteRequired, .signInRequired, .sessionChanged].contains(error) {
+        if let error = error as? PilotError, Self.losesAccess(error) {
             invalidate()
             await onAccessFailure?(error)
         }
