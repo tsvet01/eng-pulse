@@ -1,6 +1,6 @@
 import Foundation
 
-/// Brief sections as styled text, so sections read as paragraphs, not cards.
+/// Brief sections as styled text.
 enum BriefText {
     /// Brief text comes from other people's articles, so only secure web links stay tappable.
     static func inline(_ markdown: String) -> AttributedString {
@@ -23,13 +23,29 @@ enum BriefText {
         return idea.isEmpty ? AttributedString(title) : styled(idea) { _ in false }
     }
 
-    static func paragraphs(_ brief: InsightBrief) -> [AttributedString] {
-        [("Why it matters.", brief.whyItMatters), ("What to change.", brief.whatToChange ?? "")].compactMap { lead, body in
-            let body = body.trimmingCharacters(in: .whitespacesAndNewlines)
+    static func sections(_ brief: InsightBrief) -> [BriefSection] {
+        func short(_ title: String, _ body: String?, isAction: Bool = false) -> BriefSection? {
+            let body = (body ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !body.isEmpty else { return nil }
-            var result = AttributedString(lead)
-            result.inlinePresentationIntent = .stronglyEmphasized
-            return result + AttributedString(" ") + styled(body) { _ in false }
+            return BriefSection(title: title, content: .text(styled(body) { _ in false }), isAction: isAction)
         }
+        let hasDetail = !brief.deepDive.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return [
+            short("Why it matters", brief.whyItMatters),
+            short("What to change", brief.whatToChange, isAction: true),
+            hasDetail ? BriefSection(title: "Deep dive", content: .markdown(brief.deepDive)) : nil,
+        ].compactMap { $0 }
     }
+}
+
+struct BriefSection {
+    enum Content {
+        case text(AttributedString)
+        case markdown(String)
+    }
+
+    let title: String
+    let content: Content
+    /// The one thing to act on, so the reader sets it apart.
+    var isAction = false
 }

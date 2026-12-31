@@ -13,7 +13,7 @@ Today the key idea starts about 61% of the way down the first reader screen (old
 ## Goals
 
 - The list shows at a glance what is new and what was missed.
-- The reader starts with the key idea. Sections are text, not cards.
+- The reader starts with the key idea. Sections are easy to tell apart; only the action has a box.
 - A saved brief opens without a loading message.
 - Reopening the app updates the list after two waits on the network, not four. A sign-in older than about an hour adds one renewal, as today.
 
@@ -54,7 +54,9 @@ Anton ruled out C by choosing the list. B over A is Claude's proposal: it keeps 
 ## Reader
 
 - Top bar: back · "Openwall · 30 Dec" · headphones · ••• (Info, Share, Open original).
-- Order: key idea (large serif, the VoiceOver heading), "**Why it matters.** …", "**What to change.** …", deep dive. No cards, icons, coloured labels or "Deep dive" label.
+- Order: key idea (large serif, the VoiceOver heading), "Why it matters", "What to change", "Deep dive".
+- Each section has a small grey heading on its own line, also a VoiceOver heading. Only "What to change" sits in a soft box, because it is the part to act on. An empty section has no heading or box. No icons, coloured labels or capitals.
+- Anton chose this from three options on 31 December, after finding the first version's sections unclear on the phone. That version used run-in bold leads, which look the same as the deep dive's own bold phrases.
 - If the key idea is empty, show the article title there.
 - "What to change" renders inline Markdown. Today it shows raw backticks.
 - End: article title with "Read the original on openwall.com", the two ratings, the next older brief. The link shows the full site name, because the short one turns `blog.cloudflare.com` into "Blog". The top bar keeps the short one. The next brief comes from the full list, even after a search.

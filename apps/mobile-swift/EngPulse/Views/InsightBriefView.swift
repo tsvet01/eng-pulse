@@ -5,22 +5,46 @@ struct InsightBriefView: View {
     let title: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: DesignTokens.sectionSpacing) {
             Text(BriefText.headline(brief, title: title))
                 .briefHeadline()
-                .padding(.bottom, 6)
 
-            ForEach(Array(BriefText.paragraphs(brief).enumerated()), id: \.offset) { _, paragraph in
-                Text(paragraph)
+            ForEach(BriefText.sections(brief), id: \.title) { section in
+                if section.isAction {
+                    BriefSectionView(section: section)
+                        .padding(16)
+                        .background(Color.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                } else {
+                    BriefSectionView(section: section)
+                }
+            }
+        }
+    }
+}
+
+private struct BriefSectionView: View {
+    let section: BriefSection
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(section.title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.onSurfaceVariant)
+                .accessibilityAddTraits(.isHeader)
+
+            switch section.content {
+            case .text(let text):
+                Text(text)
                     .font(.body)
                     .lineSpacing(5)
                     .foregroundStyle(Color.onSurface)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
+            case .markdown(let markdown):
+                MarkdownContentView(content: markdown)
             }
-
-            MarkdownContentView(content: brief.deepDive)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

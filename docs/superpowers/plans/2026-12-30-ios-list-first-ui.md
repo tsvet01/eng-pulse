@@ -85,6 +85,8 @@ Branch: the current one. This PR also carries the spec and this plan.
 
 ### Task 1: Brief sections as text
 
+> Changed on 31 December: `paragraphs` became `sections`, with headings and a box around "What to change". The design doc has the current layout.
+
 **Files:** Create `EngPulse/Views/BriefText.swift`, `EngPulseTests/BriefTextTests.swift`. Modify `InsightBriefView.swift`, `MarkdownContentView.swift`, `Theme.swift`, `DetailView.swift` (call site).
 
 **Interfaces — Produces:**
