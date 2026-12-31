@@ -17,13 +17,9 @@ enum BriefText {
         return result
     }
 
-    /// The key idea, or the article title exactly as written when there is none.
-    static func headline(_ brief: InsightBrief, title: String) -> AttributedString {
+    /// Starts with the key idea, or with the article title exactly as written when there is none.
+    static func sections(_ brief: InsightBrief, title: String) -> [BriefSection] {
         let idea = brief.keyIdea.trimmingCharacters(in: .whitespacesAndNewlines)
-        return idea.isEmpty ? AttributedString(title) : styled(idea) { _ in false }
-    }
-
-    static func sections(_ brief: InsightBrief) -> [BriefSection] {
         func short(_ title: String, _ body: String?) -> BriefSection? {
             let body = (body ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !body.isEmpty else { return nil }
@@ -31,6 +27,9 @@ enum BriefText {
         }
         let hasDetail = !brief.deepDive.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return [
+            idea.isEmpty
+                ? BriefSection(title: nil, content: .lead(AttributedString(title)))
+                : BriefSection(title: "Key idea", content: .lead(styled(idea) { _ in false })),
             short("Why it matters", brief.whyItMatters),
             short("What to change", brief.whatToChange),
             hasDetail ? BriefSection(title: "Deep dive", content: .markdown(brief.deepDive)) : nil,
@@ -40,10 +39,11 @@ enum BriefText {
 
 struct BriefSection {
     enum Content {
+        case lead(AttributedString)
         case text(AttributedString)
         case markdown(String)
     }
 
-    let title: String
+    let title: String?
     let content: Content
 }

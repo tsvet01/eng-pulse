@@ -145,13 +145,11 @@ struct DetailView: View {
                 }
 
                 if reader.phase != .loading {
-                    ReaderEnd(summary: summary) {
-                        if let feedback, let context = reader.feedbackContext {
-                            PilotFeedbackView(model: feedback, context: context)
-                        }
-                        if PilotBuild.allowsLegacyServices, fullContent != nil {
-                            FeedbackWidget(summaryUrl: summary.url, promptVersion: summary.promptVersion)
-                        }
+                    if let feedback, let context = reader.feedbackContext {
+                        PilotFeedbackView(model: feedback, context: context)
+                    }
+                    if PilotBuild.allowsLegacyServices, fullContent != nil {
+                        FeedbackWidget(summaryUrl: summary.url, promptVersion: summary.promptVersion)
                     }
                 }
             }

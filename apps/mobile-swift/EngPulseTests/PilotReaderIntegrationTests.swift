@@ -69,19 +69,27 @@ final class PilotReaderIntegrationTests: XCTestCase {
         context.invalidate()
     }
 
+    func testEachRatingWordSavesItsOwnMeaning() {
+        XCTAssertEqual(PilotFeedbackAspect.selection.choices.map(\.word), ["Useful", "Not useful"])
+        XCTAssertEqual(PilotFeedbackAspect.brief.choices.map(\.word), ["Good", "Poor"])
+        for aspect in PilotFeedbackAspect.allCases { XCTAssertEqual(aspect.choices.map(\.value), [1, -1]) }
+    }
+
     @MainActor
-    func testRatingsAndTheLinkShareOneLineOnTheNarrowestPhone() async throws {
+    func testRatingsTakeTwoLinesOnTheNarrowestPhoneAndStayStillWhenChosen() async throws {
         let context = try await context(root: root())
-        let summary = Summary(date: "2026-12-30", url: "brief", title: "A long article title that is already in the list",
-                              originalUrl: "https://www.openwall.com/lists/1")
-        let shown = PilotFeedbackContext(date: summary.date, identity: PilotContentIdentity(articleID: UUID(), briefID: UUID()))
-        func height(_ size: DynamicTypeSize) -> CGFloat {
-            let end = ReaderEnd(summary: summary) { PilotFeedbackView(model: context.feedback, context: shown) }
+        let shown = PilotFeedbackContext(date: "2026-12-30", identity: PilotContentIdentity(articleID: UUID(), briefID: UUID()))
+        func size(_ text: DynamicTypeSize) -> CGSize {
+            let view = PilotFeedbackView(model: context.feedback, context: shown).dynamicTypeSize(text)
             let width = 375 - 2 * DesignTokens.pagePadding
-            return UIHostingController(rootView: end.dynamicTypeSize(size)).sizeThatFits(in: CGSize(width: width, height: 2000)).height
+            return UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: width, height: 2000))
         }
-        XCTAssertLessThan(height(.large), 60)
-        XCTAssertGreaterThan(height(.accessibility5), 88, "Large text gets a line for each rating")
+        let before = size(.large)
+        XCTAssertEqual(before.height, 88, accuracy: 1)
+        XCTAssertGreaterThan(size(.accessibility5).height, 176, "Large text gets a line for each word")
+        try context.feedback.set(value: -1, aspect: .selection, context: shown)
+        XCTAssertEqual(context.feedback.record(for: shown).displayed(.selection), -1)
+        XCTAssertEqual(size(.large), before, "A chosen word is bold but must not push the others")
         context.invalidate()
     }
 

@@ -6,9 +6,16 @@ final class BriefTextTests: XCTestCase {
         InsightBrief(keyIdea: key, whyItMatters: why, whatToChange: change, deepDive: deep, meta: nil)
     }
 
-    /// The short sections, without the deep dive.
-    private func summary(_ brief: InsightBrief) -> [AttributedString] {
-        BriefText.sections(brief).compactMap { if case .text(let text) = $0.content { text } else { nil } }
+    private func headings(_ brief: InsightBrief) -> [String?] { BriefText.sections(brief, title: "Title").map(\.title) }
+
+    /// Everything above the deep dive.
+    private func summary(_ brief: InsightBrief, title: String = "Title") -> [AttributedString] {
+        BriefText.sections(brief, title: title).compactMap {
+            switch $0.content {
+            case .lead(let text), .text(let text): text
+            case .markdown: nil
+            }
+        }
     }
 
     private func text(_ value: AttributedString) -> String { String(value.characters) }
@@ -18,13 +25,12 @@ final class BriefTextTests: XCTestCase {
     }
 
     func testSectionsHaveTheirOwnHeadings() {
-        let sections = BriefText.sections(brief(why: "Servers crash.", change: "Upgrade."))
-        XCTAssertEqual(sections.map(\.title), ["Why it matters", "What to change", "Deep dive"])
+        XCTAssertEqual(headings(brief(why: "Servers crash.", change: "Upgrade.")), ["Key idea", "Why it matters", "What to change", "Deep dive"])
     }
 
     func testEmptySectionsAreSkipped() {
-        XCTAssertEqual(BriefText.sections(brief(why: "", change: nil)).map(\.title), ["Deep dive"])
-        XCTAssertEqual(BriefText.sections(brief(why: "W.", change: "  \n", deep: " ")).map(\.title), ["Why it matters"])
+        XCTAssertEqual(headings(brief(why: "", change: nil)), ["Key idea", "Deep dive"])
+        XCTAssertEqual(headings(brief(why: "W.", change: "  \n", deep: " ")), ["Key idea", "Why it matters"])
     }
 
     func testWhatToChangeShowsCodeWithoutBackticks() throws {
@@ -33,21 +39,22 @@ final class BriefTextTests: XCTestCase {
         XCTAssertEqual(parts(change, with: .code), ["7.4"])
     }
 
-    func testEmptyKeyIdeaFallsBackToTheExactTitle() {
+    func testEmptyKeyIdeaFallsBackToTheExactTitleWithoutAHeading() {
         let title = "Why __init__ and a * b"
-        XCTAssertEqual(text(BriefText.headline(brief(key: " \n"), title: title)), title)
+        let empty = brief(key: " \n")
+        XCTAssertEqual(summary(empty, title: title).map(text), [title, "W."])
+        XCTAssertEqual(headings(empty), [nil, "Why it matters", "Deep dive"])
     }
 
     func testKeyIdeaIsUsedWhenPresent() {
-        XCTAssertEqual(text(BriefText.headline(brief(key: "Use `mmap`."), title: "Title")), "Use mmap.")
+        XCTAssertEqual(summary(brief(key: "Use `mmap`.")).map(text), ["Use mmap.", "W."])
     }
 
     // Brief text is generated from other people's articles, so its links are not trusted.
 
     func testKeyIdeaAndSectionsNeverContainLinks() {
         let link = "Read [this](https://evil.example/login)."
-        let brief = brief(key: link, why: link, change: link)
-        let all = [BriefText.headline(brief, title: "Title")] + summary(brief)
+        let all = summary(brief(key: link, why: link, change: link))
         XCTAssertEqual(all.count, 3)
         for part in all {
             XCTAssertTrue(text(part).hasSuffix("Read this."))
