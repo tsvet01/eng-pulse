@@ -6,8 +6,8 @@ Native iOS app for viewing AI-curated daily software engineering summaries.
 
 ## Existing reader features
 
-- **Daily Summaries**: One plain list, newest first: title and date
-- **Read Marks**: Read briefs are dim. Kept on the phone per account; Clear cache leaves them, deleting the account removes them
+- **Daily Summaries**: One plain list, newest first: title, site and date
+- **Read Marks**: A blue dot on unread briefs, for the newest seven. Kept on the phone per account; Clear cache leaves them, deleting the account removes them
 - **Search**: By title, preview or publisher
 - **Text-to-Speech**: Listen to articles with adjustable speed and pitch
 - **CarPlay**: Browse articles in the car and listen to a single article or a playlist with auto-advance
@@ -30,7 +30,7 @@ EngPulse/
 ├── Views/
 │   ├── ContentView.swift       # Main TabView with navigation
 │   ├── HomeView.swift          # Brief list and search
-│   ├── BriefList.swift         # Date text and search (tested)
+│   ├── BriefList.swift         # Site and date, unread dots and search (tested)
 │   ├── DetailView.swift        # Full article with TTS
 │   └── SettingsView.swift      # TTS and notification settings
 ├── CarPlay/

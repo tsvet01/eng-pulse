@@ -86,6 +86,7 @@ struct HomeViewContent: View {
 
     private var briefList: some View {
         let briefs = BriefList.matching(query, in: summariesStore.summaries)
+        let unread = summariesStore.unreadDates
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if let status {
@@ -98,7 +99,7 @@ struct HomeViewContent: View {
                     ContentUnavailableView.search(text: query)
                 }
                 ForEach(briefs) { brief in
-                    BriefRow(summary: brief, isRead: summariesStore.isRead(brief))
+                    BriefRow(summary: brief, isUnread: unread.contains(brief.date))
                 }
             }
             .padding(.horizontal, DesignTokens.pagePadding)
@@ -157,17 +158,18 @@ struct HomeViewContent: View {
 // MARK: - Row
 private struct BriefRow: View {
     let summary: Summary
-    let isRead: Bool
+    let isUnread: Bool
 
     var body: some View {
         NavigationLink(value: summary) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: summary.title)
                     .font(.system(.title3, design: .serif))
-                    .foregroundStyle(isRead ? Color.onSurfaceVariant : Color.onSurface)
+                    .foregroundStyle(Color.onSurface)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(verbatim: BriefList.day(summary.date))
+                    .overlay(alignment: .topLeading) { if isUnread { unreadDot } }
+                Text(verbatim: BriefList.detail(summary))
                     .font(.footnote)
                     .foregroundStyle(Color.onSurfaceVariant)
             }
@@ -176,7 +178,18 @@ private struct BriefRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityValue(isRead ? "Read" : "")
+        .accessibilityValue(isUnread ? "Unread" : "")
+    }
+
+    /// Sits in the page margin beside the first line, so titles stay lined up. The hidden letter gives the line's height.
+    private var unreadDot: some View {
+        Text(verbatim: "X")
+            .font(.system(.title3, design: .serif))
+            .hidden()
+            .frame(width: 8)
+            .overlay { Circle().fill(.blue).frame(width: 8, height: 8) }
+            .offset(x: -16)
+            .accessibilityHidden(true)
     }
 }
 

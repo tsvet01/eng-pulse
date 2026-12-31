@@ -34,9 +34,9 @@ Anton ruled out C by choosing the list. B over A is Claude's proposal: it keeps 
 ## List
 
 - Top bar: search and settings. The logo, app name and article count go.
-- Every brief looks the same: the title, with a small dim date under it ("30 Dec"). Newest first.
+- Every brief looks the same: the title, with a small dim line under it ("openwall.com · 30 Dec"). Newest first.
 - Tried on Anton's phone on 31 December and dropped: day numbers beside the titles, month names between rows, and larger "Today" and "Yesterday" briefs.
-- **Unread is bright, read is dim.** Only the colour changes, so rows never move. VoiceOver says "Read". Existing colours: `onSurface` and `onSurfaceVariant` (at least 5.7:1 contrast in both themes).
+- **A blue dot marks an unread brief.** It sits in the left margin beside the first line, so titles never move, and read titles keep their colour. Only the newest seven briefs can have a dot; otherwise a new account, or an old backlog, would show one on every row. VoiceOver says "Unread".
 - Search: an icon beside settings opens a field at the top. Results look like the list. Pull-down search (`.searchable`) was tried and dropped: from iOS 26 it is a floating bar at the bottom that is always visible, covers the list and sits where the player goes.
 - Offline: one dim line above the list, as now.
 - A failed refresh keeps the current list and shows "Couldn't refresh" on that line. Today a non-offline error empties it (`AppState.performPilotLoad`). Losing access still closes the reader. So does an account check that fails in an unrecognised way on reopening; that rule is deliberate and tested, and stays.
@@ -45,7 +45,7 @@ Anton ruled out C by choosing the list. B over A is Claude's proposal: it keeps 
 
 - A brief becomes read when its content appears in the reader. A failed load or CarPlay listening does not count.
 - Keyed by date, one small file per account, stored beside the saved ratings. It survives Settings → Clear cache and is removed when the account is deleted.
-- Kept on the phone only. After this update everything starts unread.
+- Kept on the phone only. After this update everything starts unread. The legacy build keeps no read marks, so it shows no dots.
 - A missing or damaged file means "nothing read"; it never blocks the list.
 - Legacy builds have no account, so everything stays bright.
 

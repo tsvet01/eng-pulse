@@ -268,6 +268,9 @@ class AppState: ObservableObject {
 
     func isRead(_ summary: Summary) -> Bool { readDates.contains(summary.date) }
 
+    /// Briefs shown with an unread dot. None in a build that keeps no read marks, because a dot would never go away.
+    var unreadDates: Set<String> { readStore == nil ? [] : BriefList.unreadDates(in: summaries, isRead: isRead) }
+
     func markRead(_ summary: Summary) {
         guard isActive, let readStore, readDates.insert(summary.date).inserted else { return }
         try? readStore.save(readDates)

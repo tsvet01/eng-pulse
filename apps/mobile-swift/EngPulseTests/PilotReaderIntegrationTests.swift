@@ -354,19 +354,26 @@ final class PilotReaderIntegrationTests: XCTestCase {
         XCTFail(reason)
     }
 
-    /// The darkest grey level (0–255) below the top bar.
+    /// How many pixels below the top bar are blue like the unread dot, and how many are dark like a title.
     @MainActor
-    private func darkestPixel(in window: UIWindow) -> UInt8 {
+    private func pixels(in window: UIWindow) -> (blue: Int, dark: Int) {
         let size = window.bounds.size
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
-        var pixels = [UInt8](repeating: 255, count: Int(size.width) * Int(size.height))
-        let context = CGContext(data: &pixels, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: Int(size.width),
-                                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
-        context?.interpolationQuality = .none // Smoothing makes dark letters darker than their colour.
+        let width = Int(size.width), height = Int(size.height)
+        var bytes = [UInt8](repeating: 255, count: width * height * 4)
+        let context = CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        context?.interpolationQuality = .none // Smoothing changes the colour of thin letters.
         context?.draw(image.cgImage!, in: CGRect(origin: .zero, size: size))
-        return pixels.dropFirst(Int(size.width) * 120).min() ?? 255
+        var blue = 0, dark = 0
+        for i in stride(from: width * 120 * 4, to: bytes.count, by: 4) {
+            let (r, g, b) = (bytes[i], bytes[i + 1], bytes[i + 2])
+            if b > 200, r < 80 { blue += 1 }
+            if max(r, g, b) < 80 { dark += 1 }
+        }
+        return (blue, dark)
     }
 
     @MainActor
@@ -381,15 +388,16 @@ final class PilotReaderIntegrationTests: XCTestCase {
     }
 
     @MainActor
-    func testTheListOnScreenDimsABriefOnceItIsRead() async throws {
+    func testTheDotOnScreenGoesOnceABriefIsReadAndTheTitleStaysDark() async throws {
         let context = try await context(root: root(), transport: ListTransport([(200, Self.goodList)]))
         await context.appState.loadSummaries()
         let window = try show(context)
         window.overrideUserInterfaceStyle = .light
-        // Only an unread title is this dark; everything else on the screen is dim.
-        try await wait("An unread title is dark") { (1..<60).contains(darkestPixel(in: window)) }
+        try await wait("An unread brief has a blue dot") { pixels(in: window).blue > 20 }
+        XCTAssertGreaterThan(pixels(in: window).dark, 20)
         context.appState.markRead(try XCTUnwrap(context.appState.summaries.first))
-        try await wait("A read title is dim without scrolling") { darkestPixel(in: window) > 80 }
+        try await wait("The dot goes without scrolling") { pixels(in: window).blue == 0 }
+        XCTAssertGreaterThan(pixels(in: window).dark, 20, "A read title is not dimmed")
         context.invalidate()
     }
 

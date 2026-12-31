@@ -9,6 +9,16 @@ enum BriefList {
             .day().month(.abbreviated))
     }
 
+    /// "openwall.com · 30 Dec"
+    static func detail(_ summary: Summary, locale: Locale = .current) -> String {
+        [summary.originalHost, day(summary.date, locale: locale)].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// The briefs that get an unread dot. Only the newest seven can, so older ones don't fill the list with dots.
+    static func unreadDates(in newestFirst: [Summary], isRead: (Summary) -> Bool) -> Set<String> {
+        Set(newestFirst.prefix(7).filter { !isRead($0) }.map(\.date))
+    }
+
     static func matching(_ query: String, in summaries: [Summary]) -> [Summary] {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return summaries }

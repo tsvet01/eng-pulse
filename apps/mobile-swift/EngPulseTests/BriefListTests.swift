@@ -29,6 +29,19 @@ final class BriefListTests: XCTestCase {
         XCTAssertEqual(BriefList.day("soon"), "soon")
     }
 
+    func testDetailShowsTheSiteAndTheDate() {
+        let locale = Locale(identifier: "en_GB")
+        XCTAssertEqual(BriefList.detail(brief("2026-12-30", url: "https://www.openwall.com/x"), locale: locale), "openwall.com · 30 Dec")
+        XCTAssertEqual(BriefList.detail(brief("2026-12-30"), locale: locale), "30 Dec", "Without a site there is no separator")
+    }
+
+    func testOnlyTheNewestSevenBriefsCanBeUnread() {
+        let all = (0..<9).map { brief("2026-12-\(30 - $0)") }
+        let unread = BriefList.unreadDates(in: all) { ["2026-12-29", "2026-12-22"].contains($0.date) }
+        XCTAssertEqual(unread.sorted(), ["2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27", "2026-12-28", "2026-12-30"])
+        XCTAssertEqual(BriefList.unreadDates(in: []) { _ in false }, [])
+    }
+
     func testSearchIgnoresSurroundingSpacesAndCase() {
         let all = [brief("2026-12-30", title: "Rust ownership explained"), brief("2026-12-29", title: "Notes on burnout")]
         XCTAssertEqual(BriefList.matching("rust ", in: all).map(\.date), ["2026-12-30"])
