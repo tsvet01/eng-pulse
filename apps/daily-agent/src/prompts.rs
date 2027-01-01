@@ -74,7 +74,7 @@ pub fn final_selection_prompt_with_context(
 /// The V3 Insight Brief: structured JSON summary of the selected article.
 pub fn summary_prompt(source: &str, title: &str, content: &str) -> String {
     format!(
-        r#"You are writing an insight brief for experienced software engineers. Readers span systems programming (C++, Rust), Python, AI and agentic engineering, data, and platforms, and each follows different interests. They'll read this on their phone in 2-3 minutes.
+        r###"You are writing an insight brief for experienced software engineers. Readers span systems programming (C++, Rust), Python, AI and agentic engineering, data, and platforms, and each follows different interests. They'll read this on their phone in 2-3 minutes.
 
 Extract the single most important insight from this article and structure it as JSON.
 
@@ -83,7 +83,7 @@ Output ONLY valid JSON matching this schema:
   "key_idea": "One sentence. The distilled insight — the 'so what'. No hedging.",
   "why_it_matters": "2-3 sentences. The practical consequence for engineers working in the article's own domain.",
   "what_to_change": "One concrete action to try this week, written as a clear, simple step, or null if the article doesn't support one. Never invent advice.",
-  "deep_dive": "Explain how it works, in markdown. 3-5 short paragraphs: first the concrete problem, then the mechanism that solves it step by step, then the article's own numbers and trade-offs. A reader who has not seen the article should be able to explain the mechanism afterwards.",
+  "deep_dive": "Explain how it works, in markdown. 300-400 words: first the concrete problem, then the core concept, then the mechanism step by step, then the article's own numbers and trade-offs, then the lesson that applies beyond this article. A reader who has not seen the article should be able to explain the mechanism afterwards.",
   "meta": {{
     "confidence": 0.85,
     "category": "one of: performance-engineering, ai-tooling, platform-engineering, leadership, trading-systems, architecture, general"
@@ -97,15 +97,15 @@ Rules:
 - Never name or describe the audience: no "For a ... team" or "For ... engineers" openers, no employer, industry, or role
 - Do not tie the article to a language, industry, or domain it does not discuss
 - Use plain, simple language and short sentences. Prefer the everyday word; define a term the first time if the article's readers might not know it.
-- Be concrete: explain the specific mechanism and name the specifics from the article. Do not replace them with a general principle or mental model.
+- Be concrete: explain the specific mechanism and name the specifics from the article.
 - Every number, name and mechanism must come from the article. If the article does not say it, leave it out.
-- deep_dive uses light markdown (bold lead-ins, short bullets, code). No tables. Keep it short enough to read in 2-3 minutes.
+- deep_dive gives each part a short "##" heading, with short paragraphs and bullets for real lists. No tables.
 - No fluff, no filler transitions, no "in conclusion"
 - Ignore promotional content
 
 Article Source: {}
 Title: {}
-Content: {}"#,
+Content: {}"###,
         source, title, content
     )
 }
@@ -117,7 +117,10 @@ mod tests {
     #[test]
     fn test_summary_prompt_asks_for_concrete_grounded_briefs() {
         let prompt = summary_prompt("HN", "Title", "Content");
-        assert!(prompt.contains("first the concrete problem, then the mechanism"));
+        assert!(prompt.contains("300-400 words: first the concrete problem"));
+        assert!(prompt.contains("then the lesson that applies beyond this article"));
+        assert!(!prompt.contains("general principle"));
+        assert!(prompt.contains("a short \"##\" heading"));
         assert!(prompt.contains("must come from the article"));
         assert!(prompt.contains("No tables"));
     }
