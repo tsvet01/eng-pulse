@@ -443,6 +443,28 @@ final class PilotReaderIntegrationTests: XCTestCase {
     }
 
     @MainActor
+    func testOneBrokenBriefDoesNotStopTheDownloads() async throws {
+        let transport = FeedTransport(count: 4, broken: 1)
+        let context = try await context(root: root(), transport: transport)
+        await context.appState.loadSummaries()
+        let briefs = context.appState.summaries
+        try await wait("Older briefs are still downloaded") { context.appState.savedContent(for: briefs[3]) != nil }
+        XCTAssertNil(context.appState.savedContent(for: briefs[1]))
+        context.invalidate()
+    }
+
+    @MainActor
+    func testDownloadsStopWhenTheServiceIsDown() async throws {
+        let transport = FeedTransport(count: 4, broken: 1, status: 503)
+        let context = try await context(root: root(), transport: transport)
+        await context.appState.loadSummaries()
+        try await Task.sleep(for: .milliseconds(200))
+        let asked = await transport.asked
+        XCTAssertEqual(asked, context.appState.summaries.prefix(2).map(\.date))
+        context.invalidate()
+    }
+
+    @MainActor
     func testABriefOpensWithoutASlide() async throws {
         final class Box: ObservableObject { @Published var path = NavigationPath() }
         struct Screen: View {
@@ -608,7 +630,12 @@ private actor FeedTransport: PilotTransport {
     private(set) var paths: [String] = []
     private var active = 0
     func forget() { paths = [] }
-    init(count: Int) { dates = (0..<count).map { String(format: "2026-%02d-%02d", 12 - $0 / 28, 28 - $0 % 28) } }
+    private let broken: Int?
+    private let status: Int
+    init(count: Int, broken: Int? = nil, status: Int = 200) {
+        self.broken = broken; self.status = status
+        dates = (0..<count).map { String(format: "2026-%02d-%02d", 12 - $0 / 28, 28 - $0 % 28) }
+    }
     func send(_ request: URLRequest) async throws -> (Data, Int) {
         guard let last = request.url?.lastPathComponent else { throw URLError(.badURL) }
         paths.append(last)
@@ -625,6 +652,7 @@ private actor FeedTransport: PilotTransport {
         mostAtOnce = max(mostAtOnce, active)
         try await Task.sleep(for: .milliseconds(5))
         active -= 1
+        if let broken, last == dates[broken] { return (Data("{}".utf8), status) }
         return (Data(#"{"feed_slug":"engineering","date":"\#(last)","format":"insight-brief-v3","payload":{"key_idea":"Key.","deep_dive":"Deep."}}"#.utf8), 200)
     }
 }

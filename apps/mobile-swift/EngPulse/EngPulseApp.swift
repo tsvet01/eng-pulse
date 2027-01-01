@@ -299,12 +299,13 @@ class AppState: ObservableObject {
         return await cacheService.formattedCacheSize()
     }
 
-    /// Gets a month of briefs ready to open, one at a time. Stops at the first failure; the next refresh goes on.
+    /// Gets a month of briefs ready to open, one at a time. Skips a broken one. Stops without a connection; the next refresh goes on.
     private func downloadNewest(_ reader: PilotFeedReader) {
         download?.cancel()
         download = Task(priority: .utility) { [dates = summaries.prefix(30).map(\.date)] in
             for date in dates where reader.opened(date: date) == nil {
-                guard !Task.isCancelled, (try? await reader.document(date: date)) != nil else { return }
+                guard !Task.isCancelled, reader.isActive else { return }
+                do { _ = try await reader.document(date: date) } catch { if pilotAllowsOffline(error) { return } }
             }
         }
     }
