@@ -107,7 +107,7 @@ Measured on 1 January in the simulator and against the live service, before the 
 | One reply from the service | 220 ms, or 650 to 1,400 ms with a new connection |
 | Renewing an expired sign-in (after an hour) | 360 to 620 ms |
 
-1. **Opening and closing a page:** the same fast slide both ways, for briefs, Settings and interests: 0.14 seconds to open and 0.2 to close, which take equally long from tap to finish. The standard slide takes longer and cannot be sped up. The newest 30 briefs are downloaded one at a time and kept in memory, so the text is there in the first frame. Swiping back still follows the finger.
+1. **Opening and closing a page:** no animation either way, for briefs, Settings and interests. A slide and a fade were both tried and felt slower. The newest 30 briefs are downloaded one at a time and kept in memory, so the text is there in the first frame. Swiping back still follows the finger.
 2. **Reopening the app:** the account and the feed are checked together, and the refresh uses the feed that was just confirmed. Two waits instead of four, with every access check kept. The account's own error decides, whichever reply comes first.
 3. **Expired sign-in:** the connection to the service opens while the sign-in renews.
 4. **List redraws:** `HomeView` observes `TTSService`, whose progress changes during playback. Only the player bar should observe it. Left for the player PR.
