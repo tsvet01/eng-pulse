@@ -39,6 +39,37 @@ final class TTSRecoveryTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
     }
 
+    // MARK: - The voice shown to testers
+
+    func testTheVoiceInUseSaysWhereTheSoundComesFrom() async {
+        XCTAssertNil(service.voiceInUse)
+        var playing = expectPlaying()
+        service.startSpeaking("Article A", articleUrl: "fixture:A")
+        XCTAssertNil(service.voiceInUse, "Nothing can be heard yet")
+        await fulfillment(of: [playing], timeout: 2)
+        XCTAssertEqual(service.voiceInUse, .phoneWithoutFile)
+
+        var request = expectRequest()
+        service.startSpeaking("Article B", audio: audio, articleUrl: "fixture:B")
+        await fulfillment(of: [request], timeout: 2)
+        playing = expectPlaying()
+        transport.request(0).fail(URLError(.notConnectedToInternet))
+        await fulfillment(of: [playing], timeout: 2)
+        XCTAssertEqual(service.voiceInUse, .phoneAfterFailure)
+
+        request = expectRequest()
+        service.startSpeaking("Article C", audio: audio, articleUrl: "fixture:C")
+        await fulfillment(of: [request], timeout: 2)
+        playing = expectPlaying()
+        transport.request(1).succeed()
+        await fulfillment(of: [playing], timeout: 2)
+        XCTAssertEqual(service.voiceInUse, .sharedFile)
+        service.pause()
+        XCTAssertEqual(service.voiceInUse, .sharedFile)
+        service.stop()
+        XCTAssertNil(service.voiceInUse)
+    }
+
     // MARK: - On-device fallback
 
     func testBriefWithoutAudioUsesTheOnDeviceVoice() async {

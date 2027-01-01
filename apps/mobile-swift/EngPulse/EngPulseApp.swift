@@ -139,7 +139,7 @@ class AppState: ObservableObject {
     let cacheService: CacheService
     let pilotFeedback: PilotFeedbackModel?
     private var activeLoad: Task<Void, Never>?
-    private var download: Task<Void, Never>?
+    private(set) var download: Task<Void, Never>?
     private let pilotReader: PilotFeedReader?
     private let readStore: PilotReadStore?
     private let scope: String?
@@ -264,6 +264,15 @@ class AppState: ObservableObject {
 
     func markRead(_ summary: Summary) {
         guard isActive, let readStore, readDates.insert(summary.date).inserted else { return }
+        try? readStore.save(readDates)
+    }
+
+    var hasReadMarks: Bool { !readDates.isEmpty }
+
+    /// For testing the dots.
+    func markAllUnread() {
+        guard isActive, let readStore else { return }
+        readDates = []
         try? readStore.save(readDates)
     }
 

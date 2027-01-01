@@ -312,6 +312,26 @@ final class PilotReaderIntegrationTests: XCTestCase {
     }
 
     @MainActor
+    func testMarkAllUnreadBringsTheDotsBackAndSurvivesARestart() async throws {
+        let root = try root()
+        let context = try await context(root: root, transport: FeedTransport(count: 20))
+        await context.appState.loadSummaries()
+        let dots = context.appState.unreadDates
+        XCTAssertEqual(dots.count, 7)
+        XCTAssertFalse(context.appState.hasReadMarks)
+        context.appState.summaries.forEach { context.appState.markRead($0) }
+        XCTAssertEqual(context.appState.unreadDates, [])
+        XCTAssertTrue(context.appState.hasReadMarks)
+
+        context.appState.markAllUnread()
+        XCTAssertEqual(context.appState.unreadDates, dots)
+        XCTAssertFalse(context.appState.hasReadMarks)
+        XCTAssertEqual(PilotReadStore(root: root.appendingPathComponent("feedback-state"),
+            identity: context.session.identity.id, user: context.user.id).load(), [])
+        context.invalidate()
+    }
+
+    @MainActor
     func testReadMarkAfterSignOutIsNotWritten() async throws {
         let root = try root()
         let context = try await context(root: root)
@@ -457,7 +477,7 @@ final class PilotReaderIntegrationTests: XCTestCase {
         let (bytes, width) = drawing(of: window)
         return (0..<bytes.count / width / 4).filter { y in
             let row = y * width * 4
-            return (24..<130).contains { x in abs(Int(bytes[row + x * 4]) - Int(bytes[row + 4])) > 40 }
+            return (24..<60).contains { x in abs(Int(bytes[row + x * 4]) - Int(bytes[row + 4])) > 40 }
         }
     }
 
@@ -466,7 +486,8 @@ final class PilotReaderIntegrationTests: XCTestCase {
         let context = try await context(root: root(), transport: FeedTransport(count: 20))
         await context.appState.loadSummaries()
         let brief = try XCTUnwrap(context.appState.summaries.first)
-        try await wait("The brief is saved") { context.appState.savedContent(for: brief) != nil }
+        await context.appState.download?.value // Awaiting also lifts its low priority, so a busy machine cannot hold it back.
+        XCTAssertNotNil(context.appState.savedContent(for: brief))
         context.appState.summaries.forEach { context.appState.markRead($0) }
         return (context, [("list", AnyView(HomeViewContent(navigationPath: .constant(NavigationPath())))),
             ("article", AnyView(DetailView(summary: brief, saved: context.appState.savedContent(for: brief), cacheService: context.appState.cacheService)))])
@@ -485,6 +506,25 @@ final class PilotReaderIntegrationTests: XCTestCase {
             starts.append(first - header)
         }
         XCTAssertLessThanOrEqual(abs(starts[0] - starts[1]), 3, "Both pages start on the same line")
+        context.invalidate()
+    }
+
+    @MainActor
+    func testTheHeaderTextKeepsTheSameMiddleForEverySite() async throws {
+        let (context, _) = try await headerPages()
+        let saved = context.appState.savedContent(for: try XCTUnwrap(context.appState.summaries.first))
+        var middles: [Int] = []
+        for site in ["go.dev", "www.media.mit.edu", "magazine.sebastianraschka.com"] {
+            let brief = Summary(date: "2026-12-28", url: "brief", title: "Title", originalUrl: "https://\(site)/a")
+            let (window, scroll) = try await page(DetailView(summary: brief, saved: saved, cacheService: context.appState.cacheService), in: context)
+            let (bytes, width) = drawing(of: window)
+            let rows = Int(window.safeAreaInsets.top)..<Int(scroll.adjustedContentInset.top) - 14
+            let text = (0..<width - 125).filter { x in // Without the buttons at the right.
+                rows.contains { y in abs(Int(bytes[(y * width + x) * 4]) - Int(bytes[(y * width + 4) * 4])) > 40 }
+            }
+            middles.append((try XCTUnwrap(text.first, site) + XCTUnwrap(text.last, site)) / 2)
+        }
+        XCTAssertLessThanOrEqual(try XCTUnwrap(middles.max()) - XCTUnwrap(middles.min()), 4, "\(middles)")
         context.invalidate()
     }
 
@@ -525,8 +565,8 @@ final class PilotReaderIntegrationTests: XCTestCase {
         await context.appState.loadSummaries()
         let briefs = context.appState.summaries
         XCTAssertEqual(briefs.count, 35)
-        try await wait("Thirty briefs are downloaded") { context.appState.savedContent(for: briefs[29]) != nil }
-        try await Task.sleep(for: .milliseconds(100))
+        await context.appState.download?.value
+        XCTAssertNotNil(context.appState.savedContent(for: briefs[29]))
         XCTAssertNil(context.appState.savedContent(for: briefs[30]))
         let (asked, mostAtOnce) = await (transport.asked, transport.mostAtOnce)
         XCTAssertEqual(asked, briefs.prefix(30).map(\.date), "Newest first, each once")
@@ -541,7 +581,8 @@ final class PilotReaderIntegrationTests: XCTestCase {
         let context = try await context(root: root(), transport: transport)
         await context.appState.loadSummaries()
         let briefs = context.appState.summaries
-        try await wait("Older briefs are still downloaded") { context.appState.savedContent(for: briefs[3]) != nil }
+        await context.appState.download?.value
+        XCTAssertNotNil(context.appState.savedContent(for: briefs[3]), "Older briefs are still downloaded")
         XCTAssertNil(context.appState.savedContent(for: briefs[1]))
         context.invalidate()
     }
@@ -551,7 +592,7 @@ final class PilotReaderIntegrationTests: XCTestCase {
         let transport = FeedTransport(count: 4, broken: 1, status: 503)
         let context = try await context(root: root(), transport: transport)
         await context.appState.loadSummaries()
-        try await Task.sleep(for: .milliseconds(200))
+        await context.appState.download?.value
         let asked = await transport.asked
         XCTAssertEqual(asked, context.appState.summaries.prefix(2).map(\.date))
         context.invalidate()

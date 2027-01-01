@@ -102,12 +102,12 @@ final class CarPlayContentBuilderTests: XCTestCase {
         )
         XCTAssertEqual(
             CarPlayContentBuilder.detailText(for: article),
-            "Thenewstack · \(article.shortDisplayDate)"
+            "thenewstack.io · \(BriefList.day("2026-07-15"))"
         )
     }
 
     func testDetailTextFallsBackToDateWhenSourceUnknown() {
         let article = summary(date: "2026-07-15", title: "Anything")
-        XCTAssertEqual(CarPlayContentBuilder.detailText(for: article), article.shortDisplayDate)
+        XCTAssertEqual(CarPlayContentBuilder.detailText(for: article), BriefList.day("2026-07-15"))
     }
 }

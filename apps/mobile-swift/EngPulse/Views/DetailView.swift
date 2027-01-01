@@ -197,7 +197,7 @@ struct DetailView: View {
             List {
                 Section {
                     Text(verbatim: summary.title)
-                    LabeledContent("Source", value: summary.source)
+                    if let site = summary.originalHost { LabeledContent("Source", value: site) }
                     LabeledContent("Date", value: summary.date)
                     LabeledContent("Summarized by", value: summary.modelDisplayName)
                     LabeledContent("Format", value: "Insight Brief")
@@ -235,9 +235,11 @@ struct DetailView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            Text("\(summary.source) · \(summary.displayDate.formatted(.dateTime.day().month(.abbreviated)))")
+            Text(verbatim: BriefList.detail(summary))
                 .textStyle(.small)
                 .lineLimit(1)
+                .truncationMode(.head)
+                .frame(idealWidth: 1000, maxWidth: .infinity) // Fills the header, so the text keeps one middle.
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             ListenButton(summary: summary, content: fullContent)
