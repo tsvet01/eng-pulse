@@ -43,6 +43,8 @@ One set of styles on every screen, named in `Theme.swift`. Anton asked on 1 Janu
 | Small | 13, grey | Labels, dates, hints |
 | Code | 13, fixed-width | Code blocks |
 
+- Dark mode is charcoal (`#18191B`), not navy. One dark and one light look, no themes to choose.
+- Every page has the standard iOS header, and the page scrolls underneath it. Text starts right below it, on the same line on every page. Where the header has text of its own, the page fades out behind it.
 - One font, the iPhone's own. Sizes follow the text size set on the iPhone.
 - Settings and "Your interests" follow the reader: a small grey label, then plain rows. No cards or icon tiles.
 - Technical depth is chosen like a rating: the chosen word is bold and coloured.
@@ -70,7 +72,7 @@ One set of styles on every screen, named in `Theme.swift`. Anton asked on 1 Janu
 
 ## Reader
 
-- Top bar: back · "Openwall · 30 Dec" · headphones · ••• (Info, Share, Open original).
+- Top bar: back · "openwall.com · 30 Dec", the same words as in the list · headphones · ••• (Info, Share, Open original).
 - Order: "Key idea" (large), "Why it matters", "What to change", "Deep dive". Each has a small label, which is its VoiceOver heading.
 - Each section has a small grey heading on its own line, also a VoiceOver heading. An empty section has no heading. No boxes, icons, coloured labels or capitals.
 - Tried on Anton's phone on 31 December and dropped: run-in bold leads (they look the same as the deep dive's own bold phrases) and a soft box around "What to change".
@@ -97,13 +99,18 @@ Forward 15 leaves the bar and stays on the lock screen. The "Resume m:ss" label 
 
 ## Speed
 
-Causes were read in code, not timed.
+Measured on 1 January in the simulator and against the live service, before the change:
 
-1. Loading flash: `DetailView.loadFullContent` shows loading before it checks the disk. On Anton's phone the disk is fast enough to hide this for saved briefs; other briefs flash it. Fixed by the 300 ms rule.
-2. Resume: `PilotEntryView` waits for `restore()` (account, then feeds), and the refresh then asks for feeds again before the briefs. Make the account and feeds requests together, handle the account's error first, and pass the feed ID to the refresh that follows. Two waits instead of four, with every access check kept and in the same order. A cold start shows the saved list first, as now. Pull-to-refresh does not change.
-3. List redraws: `HomeView` observes `TTSService`, whose progress changes during playback. Only the player bar should observe it.
+| Step | Time |
+|---|---|
+| Opening a saved brief | 520 ms, of which the slide is 470 ms |
+| One reply from the service | 220 ms, or 650 to 1,400 ms with a new connection |
+| Renewing an expired sign-in (after an hour) | 360 to 620 ms |
 
-Prefetch stays at five briefs.
+1. **Opening and closing a page:** no animation either way, for briefs, Settings and interests. A slide and a fade were both tried and felt slower. The newest 30 briefs are downloaded one at a time and kept in memory, so the text is there in the first frame. Swiping back still follows the finger.
+2. **Reopening the app:** the account and the feed are checked together, and the refresh uses the feed that was just confirmed. Two waits instead of four, with every access check kept. The account's own error decides, whichever reply comes first.
+3. **Expired sign-in:** the connection to the service opens while the sign-in renews.
+4. **List redraws:** `HomeView` observes `TTSService`, whose progress changes during playback. Only the player bar should observe it. Left for the player PR.
 
 ## Delivery
 

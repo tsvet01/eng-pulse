@@ -38,7 +38,31 @@ struct PilotAccountSettings: View {
                     .accessibilityIdentifier("pilot.error")
             }
         }
-        if user.isAdmin { PilotInviteSettings(model: model) }
+        if user.isAdmin {
+            PilotInviteSettings(model: model)
+            PilotTestingSettings()
+        }
+    }
+}
+
+/// Only admins see this.
+private struct PilotTestingSettings: View {
+    @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var ttsService: TTSService
+
+    var body: some View {
+        SettingsSection(title: "Testing") {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Voice in use").textStyle(.body)
+                Text(ttsService.voiceInUse?.rawValue ?? "Nothing is playing").textStyle(.small)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("testing.voice")
+            Button("Mark all as unread") { appState.markAllUnread() }
+                .disabled(!appState.hasReadMarks)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("testing.markAllUnread")
+        }
     }
 }
 

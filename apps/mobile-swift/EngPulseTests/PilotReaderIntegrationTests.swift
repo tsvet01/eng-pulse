@@ -145,10 +145,11 @@ final class PilotReaderIntegrationTests: XCTestCase {
         let second = CacheService(directory: root.appendingPathComponent("b"))
         let key = UUID().uuidString
         try await first.cacheContent("account-a", for: key)
-        try await first.cacheAudio(Data([1, 2, 3]), for: key)
+        let file = BriefAudio.fixture(Data([1, 2, 3]))
+        _ = try await first.saveAudio(Data([1, 2, 3]), for: file)
         try await first.cacheSummaries([.preview])
         let content = await second.getCachedContent(for: key)
-        let audio = await second.getCachedAudioURL(for: key)
+        let audio = await second.audioURL(for: file)
         let list = try await second.getCachedSummaries()
         XCTAssertNil(content)
         XCTAssertNil(audio)
@@ -311,6 +312,26 @@ final class PilotReaderIntegrationTests: XCTestCase {
     }
 
     @MainActor
+    func testMarkAllUnreadBringsTheDotsBackAndSurvivesARestart() async throws {
+        let root = try root()
+        let context = try await context(root: root, transport: FeedTransport(count: 20))
+        await context.appState.loadSummaries()
+        let dots = context.appState.unreadDates
+        XCTAssertEqual(dots.count, 7)
+        XCTAssertFalse(context.appState.hasReadMarks)
+        context.appState.summaries.forEach { context.appState.markRead($0) }
+        XCTAssertEqual(context.appState.unreadDates, [])
+        XCTAssertTrue(context.appState.hasReadMarks)
+
+        context.appState.markAllUnread()
+        XCTAssertEqual(context.appState.unreadDates, dots)
+        XCTAssertFalse(context.appState.hasReadMarks)
+        XCTAssertEqual(PilotReadStore(root: root.appendingPathComponent("feedback-state"),
+            identity: context.session.identity.id, user: context.user.id).load(), [])
+        context.invalidate()
+    }
+
+    @MainActor
     func testReadMarkAfterSignOutIsNotWritten() async throws {
         let root = try root()
         let context = try await context(root: root)
@@ -357,6 +378,19 @@ final class PilotReaderIntegrationTests: XCTestCase {
     /// How many pixels below the top bar are blue like the unread dot, and how many are dark like a title.
     @MainActor
     private func pixels(in window: UIWindow) -> (blue: Int, dark: Int) {
+        let (bytes, width) = drawing(of: window)
+        var blue = 0, dark = 0
+        for i in stride(from: width * 120 * 4, to: bytes.count, by: 4) {
+            let (r, g, b) = (bytes[i], bytes[i + 1], bytes[i + 2])
+            if b > 200, r < 80 { blue += 1 }
+            if max(r, g, b) < 80 { dark += 1 }
+        }
+        return (blue, dark)
+    }
+
+    /// The window's pixels, four bytes each.
+    @MainActor
+    private func drawing(of window: UIWindow) -> (bytes: [UInt8], width: Int) {
         let size = window.bounds.size
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
@@ -367,13 +401,7 @@ final class PilotReaderIntegrationTests: XCTestCase {
                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
         context?.interpolationQuality = .none // Smoothing changes the colour of thin letters.
         context?.draw(image.cgImage!, in: CGRect(origin: .zero, size: size))
-        var blue = 0, dark = 0
-        for i in stride(from: width * 120 * 4, to: bytes.count, by: 4) {
-            let (r, g, b) = (bytes[i], bytes[i + 1], bytes[i + 2])
-            if b > 200, r < 80 { blue += 1 }
-            if max(r, g, b) < 80 { dark += 1 }
-        }
-        return (blue, dark)
+        return (bytes, width)
     }
 
     @MainActor
@@ -398,6 +426,224 @@ final class PilotReaderIntegrationTests: XCTestCase {
         context.appState.markRead(try XCTUnwrap(context.appState.summaries.first))
         try await wait("The dot goes without scrolling") { pixels(in: window).blue == 0 }
         XCTAssertGreaterThan(pixels(in: window).dark, 20, "A read title is not dimmed")
+        context.invalidate()
+    }
+
+    @MainActor
+    func testReopeningAsksForTheFeedOnce() async throws {
+        let credentials = PilotCredentials(accessToken: "test", refreshToken: "test", expiresAt: 4102444800,
+            identity: PilotIdentity(id: UUID(), email: "pilot@example.com"))
+        let config = PilotConfiguration(supabaseURL: URL(string: "https://auth.invalid")!, publishableKey: "public-test",
+            apiURL: URL(string: "https://api.invalid/v1")!)
+        let auth = PilotAuthClient(configuration: config, transport: OfflineTransport(),
+            storage: ReaderTestCredentials(data: try JSONEncoder().encode(credentials)))
+        let transport = FeedTransport(count: 1)
+        let api = PilotAPIClient(configuration: config, auth: auth, transport: transport)
+        let services = AppServices(account: PilotAccountModel(auth: auth, api: api), api: api, cacheRoot: try root())
+        await services.pilotAccountModel?.restore()
+        try await wait("The reader opens") { services.pilotReader != nil }
+        await transport.forget()
+        await services.resume()
+        let paths = await transport.paths.filter { ["me", "feeds", "briefs"].contains($0) }
+        XCTAssertEqual(paths.prefix(2).sorted(), ["feeds", "me"])
+        XCTAssertEqual(paths.dropFirst(2), ["briefs"])
+        XCTAssertEqual(services.pilotReader?.appState.summaries.count, 1)
+        await services.pilotAccountModel?.signOut()
+    }
+
+    // MARK: - Header
+
+    /// Shows a page in a window and returns it with its scroll view.
+    @MainActor
+    private func page(_ view: some View, in context: PilotReaderContext) async throws -> (UIWindow, UIScrollView) {
+        func scroller(_ view: UIView) -> UIScrollView? {
+            if let found = view as? UIScrollView, found.bounds.height > 400 { return found }
+            return view.subviews.lazy.compactMap { scroller($0) }.first
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: NavigationStack { view.background(Color.surface) }
+            .environmentObject(context.appState).environmentObject(context.ttsService))
+        window.isHidden = false
+        addTeardownBlock { @MainActor in window.isHidden = true }
+        try await wait("The page is on screen") { scroller(window) != nil }
+        try await Task.sleep(for: .milliseconds(300))
+        return (window, try XCTUnwrap(scroller(window)))
+    }
+
+    /// The lines with text at the left of the page, away from the header's own title and buttons.
+    @MainActor
+    private func textLines(in window: UIWindow) -> [Int] {
+        let (bytes, width) = drawing(of: window)
+        return (0..<bytes.count / width / 4).filter { y in
+            let row = y * width * 4
+            return (24..<60).contains { x in abs(Int(bytes[row + x * 4]) - Int(bytes[row + 4])) > 40 }
+        }
+    }
+
+    @MainActor
+    private func headerPages() async throws -> (PilotReaderContext, [(String, AnyView)]) {
+        let context = try await context(root: root(), transport: FeedTransport(count: 20))
+        await context.appState.loadSummaries()
+        let brief = try XCTUnwrap(context.appState.summaries.first)
+        await context.appState.download?.value // Awaiting also lifts its low priority, so a busy machine cannot hold it back.
+        XCTAssertNotNil(context.appState.savedContent(for: brief))
+        context.appState.summaries.forEach { context.appState.markRead($0) }
+        return (context, [("list", AnyView(HomeViewContent(navigationPath: .constant(NavigationPath())))),
+            ("article", AnyView(DetailView(summary: brief, saved: context.appState.savedContent(for: brief), cacheService: context.appState.cacheService)))])
+    }
+
+    @MainActor
+    func testTextStartsRightBelowTheHeaderOnBothPages() async throws {
+        let (context, pages) = try await headerPages()
+        var starts: [Int] = []
+        for (name, view) in pages {
+            let (window, scroll) = try await page(view, in: context)
+            let header = Int(scroll.adjustedContentInset.top)
+            let first = try XCTUnwrap(textLines(in: window).first, name)
+            XCTAssertGreaterThanOrEqual(first, header, "The header covers nothing, \(name)")
+            XCTAssertLessThanOrEqual(first, header + 12, name)
+            starts.append(first - header)
+        }
+        XCTAssertLessThanOrEqual(abs(starts[0] - starts[1]), 3, "Both pages start on the same line")
+        context.invalidate()
+    }
+
+    @MainActor
+    func testTheHeaderTextKeepsTheSameMiddleForEverySite() async throws {
+        let (context, _) = try await headerPages()
+        let saved = context.appState.savedContent(for: try XCTUnwrap(context.appState.summaries.first))
+        var middles: [Int] = []
+        for site in ["go.dev", "www.media.mit.edu", "magazine.sebastianraschka.com"] {
+            let brief = Summary(date: "2026-12-28", url: "brief", title: "Title", originalUrl: "https://\(site)/a")
+            let (window, scroll) = try await page(DetailView(summary: brief, saved: saved, cacheService: context.appState.cacheService), in: context)
+            let (bytes, width) = drawing(of: window)
+            let rows = Int(window.safeAreaInsets.top)..<Int(scroll.adjustedContentInset.top) - 14
+            let text = (0..<width - 125).filter { x in // Without the buttons at the right.
+                rows.contains { y in abs(Int(bytes[(y * width + x) * 4]) - Int(bytes[(y * width + 4) * 4])) > 40 }
+            }
+            middles.append((try XCTUnwrap(text.first, site) + XCTUnwrap(text.last, site)) / 2)
+        }
+        XCTAssertLessThanOrEqual(try XCTUnwrap(middles.max()) - XCTUnwrap(middles.min()), 4, "\(middles)")
+        context.invalidate()
+    }
+
+    @MainActor
+    func testTitlesShowUnderTheListHeaderButNotBehindHeaderText() async throws {
+        let (context, pages) = try await headerPages()
+        for (name, view) in pages + [("settings", AnyView(SettingsView()))] {
+            let (window, scroll) = try await page(view, in: context)
+            let header = Int(window.safeAreaInsets.top)..<Int(scroll.adjustedContentInset.top) - 14 // The row of buttons.
+            XCTAssertFalse(textLines(in: window).contains { header.contains($0) }, name)
+            scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentOffset.y + 40), animated: false)
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertEqual(textLines(in: window).contains { header.contains($0) }, name == "list", name)
+        }
+        context.invalidate()
+    }
+
+    @MainActor
+    func testTheHeaderDoesNotCoverTheOfflineNote() async throws {
+        let context = try await context(root: root(), transport: ListTransport([(200, Self.goodList)]))
+        await context.appState.loadSummaries()
+        await context.appState.loadSummaries()
+        XCTAssertTrue(context.appState.isOffline)
+        let (window, scroll) = try await page(HomeViewContent(navigationPath: .constant(NavigationPath())), in: context)
+        let header = Int(scroll.adjustedContentInset.top)
+        let first = try XCTUnwrap(textLines(in: window).first)
+        XCTAssertGreaterThanOrEqual(first, header)
+        XCTAssertLessThanOrEqual(first, header + 12)
+        context.invalidate()
+    }
+
+    // MARK: - Opening a brief
+
+    @MainActor
+    func testTheNewestThirtyBriefsAreReadyToOpen() async throws {
+        let transport = FeedTransport(count: 35)
+        let context = try await context(root: root(), transport: transport)
+        await context.appState.loadSummaries()
+        let briefs = context.appState.summaries
+        XCTAssertEqual(briefs.count, 35)
+        await context.appState.download?.value
+        XCTAssertNotNil(context.appState.savedContent(for: briefs[29]))
+        XCTAssertNil(context.appState.savedContent(for: briefs[30]))
+        let (asked, mostAtOnce) = await (transport.asked, transport.mostAtOnce)
+        XCTAssertEqual(asked, briefs.prefix(30).map(\.date), "Newest first, each once")
+        XCTAssertEqual(mostAtOnce, 1, "One at a time, so a brief opened meanwhile does not wait behind them")
+        context.invalidate()
+        XCTAssertNil(context.appState.savedContent(for: briefs[0]))
+    }
+
+    @MainActor
+    func testOneBrokenBriefDoesNotStopTheDownloads() async throws {
+        let transport = FeedTransport(count: 4, broken: 1)
+        let context = try await context(root: root(), transport: transport)
+        await context.appState.loadSummaries()
+        let briefs = context.appState.summaries
+        await context.appState.download?.value
+        XCTAssertNotNil(context.appState.savedContent(for: briefs[3]), "Older briefs are still downloaded")
+        XCTAssertNil(context.appState.savedContent(for: briefs[1]))
+        context.invalidate()
+    }
+
+    @MainActor
+    func testDownloadsStopWhenTheServiceIsDown() async throws {
+        let transport = FeedTransport(count: 4, broken: 1, status: 503)
+        let context = try await context(root: root(), transport: transport)
+        await context.appState.loadSummaries()
+        await context.appState.download?.value
+        let asked = await transport.asked
+        XCTAssertEqual(asked, context.appState.summaries.prefix(2).map(\.date))
+        context.invalidate()
+    }
+
+    @MainActor
+    func testPagesOpenAndCloseAtOnce() async throws {
+        final class Box: ObservableObject { @Published var path = NavigationPath() }
+        struct Screen: View {
+            @ObservedObject var box: Box
+            var body: some View { NavigationStack(path: $box.path) { HomeViewContent(navigationPath: $box.path) } }
+        }
+        func stack(_ controller: UIViewController?) -> UINavigationController? {
+            controller as? UINavigationController ?? controller?.children.lazy.compactMap { stack($0) }.first
+        }
+        let context = try await context(root: root(), transport: ListTransport([(200, Self.goodList)]))
+        await context.appState.loadSummaries()
+        let box = Box()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: Screen(box: box)
+            .environmentObject(context.appState).environmentObject(context.ttsService))
+        window.isHidden = false
+        addTeardownBlock { @MainActor in window.isHidden = true }
+        try await wait("The list is on screen") { stack(window.rootViewController)?.viewControllers.count == 1 }
+        try await Task.sleep(for: .milliseconds(500)) // iOS never slides while the first screen is still appearing.
+        let navigation = try XCTUnwrap(stack(window.rootViewController))
+
+        func moves(_ action: () -> Void) async throws -> Bool {
+            var moved = false
+            action()
+            for _ in 0..<100 {
+                moved = moved || navigation.transitionCoordinator != nil || navigation.view.layer.animation(forKey: kCATransition) != nil
+                try await Task.sleep(for: .milliseconds(3))
+            }
+            return moved
+        }
+
+        let path = Binding(get: { box.path }, set: { box.path = $0 })
+        let brief = try XCTUnwrap(context.appState.summaries.first)
+        for (name, open) in [("brief", { path.open(brief) }), ("settings", { path.open("settings") })] {
+            let opening = try await moves(open)
+            XCTAssertEqual(navigation.viewControllers.count, 2, name)
+            XCTAssertFalse(opening, name)
+
+            let back = try XCTUnwrap(navigation.topViewController?.navigationItem.backAction, name)
+            let closing = try await moves { back.performWithSender(nil, target: nil) }
+            XCTAssertEqual(navigation.viewControllers.count, 1, name)
+            XCTAssertFalse(closing, name)
+            XCTAssertTrue(box.path.isEmpty, "\(name): the app knows the page was closed, so it can be opened again")
+        }
         context.invalidate()
     }
 
@@ -523,5 +769,40 @@ private actor ListTransport: PilotTransport {
             return (Data(reply.1.utf8), reply.0)
         default: throw URLError(.notConnectedToInternet)
         }
+    }
+}
+
+/// A list of briefs and every brief in it. Counts how many briefs are asked for at once.
+private actor FeedTransport: PilotTransport {
+    private let dates: [String]
+    private(set) var asked: [String] = []
+    private(set) var mostAtOnce = 0
+    private(set) var paths: [String] = []
+    private var active = 0
+    func forget() { paths = [] }
+    private let broken: Int?
+    private let status: Int
+    init(count: Int, broken: Int? = nil, status: Int = 200) {
+        self.broken = broken; self.status = status
+        dates = (0..<count).map { String(format: "2026-%02d-%02d", 12 - $0 / 28, 28 - $0 % 28) }
+    }
+    func send(_ request: URLRequest) async throws -> (Data, Int) {
+        guard let last = request.url?.lastPathComponent else { throw URLError(.badURL) }
+        paths.append(last)
+        if last == "me" { return (Data(#"{"id":"11111111-1111-1111-1111-111111111111","email":"pilot@example.com","is_admin":false}"#.utf8), 200) }
+        if last == "feeds" {
+            return (Data(#"[{"id":"33333333-3333-3333-3333-333333333333","slug":"engineering","is_active":true,"member":true}]"#.utf8), 200)
+        }
+        if last == "briefs" {
+            let rows = dates.map { #"{"date":"\#($0)","article_title":"T","article_url":"https://example.com/a","snippet":"S"}"# }
+            return (Data("[\(rows.joined(separator: ","))]".utf8), 200)
+        }
+        asked.append(last)
+        active += 1
+        mostAtOnce = max(mostAtOnce, active)
+        try await Task.sleep(for: .milliseconds(5))
+        active -= 1
+        if let broken, last == dates[broken] { return (Data("{}".utf8), status) }
+        return (Data(#"{"feed_slug":"engineering","date":"\#(last)","format":"insight-brief-v3","payload":{"key_idea":"Key.","deep_dive":"Deep."}}"#.utf8), 200)
     }
 }

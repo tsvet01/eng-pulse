@@ -302,6 +302,7 @@ mod tests {
             prompt_version: prompt_version.map(String::from),
             eval_score: None,
             format: None,
+            audio: None,
         }
     }
 

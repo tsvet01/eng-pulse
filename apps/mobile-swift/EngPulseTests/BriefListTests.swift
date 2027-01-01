@@ -33,6 +33,7 @@ final class BriefListTests: XCTestCase {
     func testDetailShowsTheSiteAndTheDate() {
         let locale = Locale(identifier: "en_GB")
         XCTAssertEqual(BriefList.detail(brief("2026-12-30", url: "https://www.openwall.com/x"), locale: locale), "openwall.com · 30 Dec")
+        XCTAssertEqual(BriefList.detail(brief("2026-12-28", url: "https://www.media.mit.edu/x"), locale: locale), "media.mit.edu · 28 Dec")
         XCTAssertEqual(BriefList.detail(brief("2026-12-30"), locale: locale), "30 Dec", "Without a site there is no separator")
     }
 
@@ -45,7 +46,7 @@ final class BriefListTests: XCTestCase {
 
     @MainActor
     private func rowHeight(_ title: String, _ size: DynamicTypeSize) -> CGFloat {
-        let row = BriefRow(summary: brief("2026-12-30", title: title, url: "https://example.com/a"), isUnread: true)
+        let row = BriefRow(summary: brief("2026-12-30", title: title, url: "https://example.com/a"), isUnread: true) {}
             .environment(\.dynamicTypeSize, size)
         return UIHostingController(rootView: row).sizeThatFits(in: CGSize(width: 345, height: 10_000)).height
     }

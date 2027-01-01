@@ -1,57 +1,54 @@
-import AVFoundation
 import XCTest
 @testable import EngPulse
 
 final class AudioCacheTests: XCTestCase {
-    func testCachedWAVCanBeOpenedByAppleDecoder() async throws {
-        let cache = CacheService(directory: try temporaryDirectory())
-        try await cache.cacheAudio(silentWAV(), for: "long-brief")
-
-        let result = await cache.getCachedAudioURL(for: "long-brief")
-        let url = try XCTUnwrap(result)
-        let player = try AVAudioPlayer(contentsOf: url)
-        XCTAssertEqual(player.duration, 0.1, accuracy: 0.001)
-    }
-
-    func testLegacyWAVWithMP3ExtensionIsRepairedWithoutRegeneratingAudio() async throws {
+    func testSavedAudioIsFoundAgainUntilRemoved() async throws {
         let directory = try temporaryDirectory()
-        let original = directory.appendingPathComponent("audio_saved-brief.mp3")
-        let bytes = silentWAV()
-        try bytes.write(to: original)
+        let file = Data("one".utf8)
+        let audio = BriefAudio.fixture(file)
+        let missing = await CacheService(directory: directory).audioURL(for: audio)
+        XCTAssertNil(missing)
+        let saved = try await CacheService(directory: directory).saveAudio(file, for: audio)
+        XCTAssertEqual(saved.lastPathComponent, "audio_\(audio.id).flac")
+
         let cache = CacheService(directory: directory)
-
-        let result = await cache.getCachedAudioURL(for: "saved-brief")
-        let url = try XCTUnwrap(result)
-        let player = try AVAudioPlayer(contentsOf: url)
-        XCTAssertEqual(player.duration, 0.1, accuracy: 0.001)
-        XCTAssertEqual(try Data(contentsOf: url), bytes)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: original.path))
-        let secondRead = await cache.getCachedAudioURL(for: "saved-brief")
-        XCTAssertEqual(secondRead, url)
+        let found = await cache.audioURL(for: audio)
+        XCTAssertEqual(found, saved)
+        XCTAssertEqual(try Data(contentsOf: saved), file)
+        await cache.removeAudio(for: audio)
+        let removed = await cache.audioURL(for: audio)
+        XCTAssertNil(removed)
     }
 
-    func testMP3CacheKeepsItsExtensionAndBytes() async throws {
-        let cache = CacheService(directory: try temporaryDirectory())
-        let bytes = Data([0xFF, 0xFB, 0x90, 0x00])
-        try await cache.cacheAudio(bytes, for: "short-brief")
-
-        let result = await cache.getCachedAudioURL(for: "short-brief")
-        let url = try XCTUnwrap(result)
-        XCTAssertEqual(url.pathExtension, "mp3")
-        XCTAssertEqual(try Data(contentsOf: url), bytes)
-    }
-
-    func testReplacingAudioWithADifferentFormatReturnsTheNewBytes() async throws {
+    func testUntrustedNamesNeverReachTheDisk() async throws {
         let directory = try temporaryDirectory()
         let cache = CacheService(directory: directory)
-        let mp3 = Data([0xFF, 0xFB, 0x90, 0x00])
-        for bytes in [mp3, silentWAV(), mp3] {
-            try await cache.cacheAudio(bytes, for: "brief")
-            let result = await cache.getCachedAudioURL(for: "brief")
-            XCTAssertEqual(try Data(contentsOf: XCTUnwrap(result)), bytes)
-            let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
-            XCTAssertEqual(files.count, 1, "Only the current audio should remain")
+        let bad = BriefAudio(id: "../escape", url: "https://storage.googleapis.com/tsvet01-agent-brain/audio/v3/../escape.flac",
+                             sha256: "", bytes: 1, durationSeconds: 1, voice: "v", speed: 1)
+        do {
+            _ = try await cache.saveAudio(Data([1]), for: bad)
+            XCTFail("Saved under an untrusted name")
+        } catch {}
+        let found = await cache.audioURL(for: bad)
+        XCTAssertNil(found)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), [])
+    }
+
+    func testCleanupKeepsTheNewestFilesAndRemovesAudioFromOlderBuilds() async throws {
+        let directory = try temporaryDirectory()
+        let cache = CacheService(directory: directory)
+        for old in ["audio_a.mp3", "audio_b.wav"] { try Data([1]).write(to: directory.appendingPathComponent(old)) }
+        try Data("text".utf8).write(to: directory.appendingPathComponent("content_a.txt"))
+        var files: [URL] = []
+        for day in 1...22 {
+            let data = Data("\(day)".utf8)
+            let file = try await cache.saveAudio(data, for: .fixture(data))
+            try FileManager.default.setAttributes([.creationDate: Date(timeIntervalSince1970: Double(day))], ofItemAtPath: file.path)
+            files.append(file)
         }
+        await cache.cleanupOldAudio()
+        let left = Set(try FileManager.default.contentsOfDirectory(atPath: directory.path))
+        XCTAssertEqual(left, Set(files.dropFirst(2).map(\.lastPathComponent) + ["content_a.txt"]))
     }
 
     private func temporaryDirectory() throws -> URL {
@@ -59,27 +56,5 @@ final class AudioCacheTests: XCTestCase {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         addTeardownBlock { try FileManager.default.removeItem(at: directory) }
         return directory
-    }
-
-    /// 0.1 seconds of mono 24 kHz PCM16, matching multi-chunk Cloud TTS output.
-    private func silentWAV() -> Data {
-        var data = Data("RIFF".utf8)
-        func append<T: FixedWidthInteger>(_ value: T) {
-            var littleEndian = value.littleEndian
-            withUnsafeBytes(of: &littleEndian) { data.append(contentsOf: $0) }
-        }
-        append(UInt32(4836))
-        data.append(Data("WAVEfmt ".utf8))
-        append(UInt32(16))
-        append(UInt16(1))
-        append(UInt16(1))
-        append(UInt32(24000))
-        append(UInt32(48000))
-        append(UInt16(2))
-        append(UInt16(16))
-        data.append(Data("data".utf8))
-        append(UInt32(4800))
-        data.append(Data(repeating: 0, count: 4800))
-        return data
     }
 }

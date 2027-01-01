@@ -27,13 +27,20 @@ struct PilotBriefSummary: Codable, Equatable, Sendable {
     let snippet: String
     let model: String?
     let evalScore: Double?
+    var audio: BriefAudio? = nil
     enum CodingKeys: String, CodingKey {
-        case date, snippet, model
+        case date, snippet, model, audio
         case title = "article_title", articleURL = "article_url", evalScore = "eval_score"
     }
 }
 
 extension PilotBriefSummary {
+    /// Audio is often added after the text, so only a change from one file to another counts.
+    func replaces(_ old: PilotBriefSummary) -> Bool {
+        guard date == old.date else { return false }
+        if let audio, let oldAudio = old.audio, audio.id != oldAudio.id { return true }
+        return title != old.title || articleURL != old.articleURL || snippet != old.snippet
+    }
     static func validDate(_ date: String) -> Bool {
         guard date.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil else { return false }
         let formatter = DateFormatter()
@@ -55,8 +62,8 @@ extension PilotAPIClient {
         return feed.id
     }
 
-    func engineeringBriefs(session: PilotSession) async throws -> [PilotBriefSummary] {
-        let feedID = try await engineeringFeedID(session: session)
+    func engineeringBriefs(session: PilotSession, feedID: UUID? = nil) async throws -> [PilotBriefSummary] {
+        let feedID = if let feedID { feedID } else { try await engineeringFeedID(session: session) }
         let rows = try await request(path: "feeds/\(feedID.uuidString.lowercased())/briefs",
             query: [URLQueryItem(name: "limit", value: "100")], session: session)
         guard let briefs = try? JSONDecoder().decode([PilotBriefSummary].self, from: rows),
@@ -98,7 +105,15 @@ actor PilotFeedStore {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try data.write(to: directory.appendingPathComponent(file), options: .atomic)
     }
-    func save(_ items: [PilotBriefSummary]) throws { try write(JSONEncoder().encode(items), file: "briefs.json") }
+    /// Drops the saved text of a replaced brief first, so it cannot be shown with the new audio.
+    func save(_ items: [PilotBriefSummary]) throws {
+        let saved = (try? summaries()) ?? []
+        for item in items where saved.contains(where: { item.replaces($0) }) {
+            let text = directory.appendingPathComponent("\(item.date).json")
+            if FileManager.default.fileExists(atPath: text.path) { try FileManager.default.removeItem(at: text) }
+        }
+        try write(JSONEncoder().encode(items), file: "briefs.json")
+    }
     func summaries() throws -> [PilotBriefSummary]? {
         let file = directory.appendingPathComponent("briefs.json")
         guard FileManager.default.fileExists(atPath: file.path) else { return nil }
@@ -159,11 +174,14 @@ final class PilotFeedReader {
     let store: PilotFeedStore
     private let api: PilotAPIClient
     private(set) var isActive = true
+    private var opened: [String: PilotBriefContent] = [:]
     var onAccessFailure: ((PilotError) async -> Void)?
     init(api: PilotAPIClient, session: PilotSession, store: PilotFeedStore) {
         self.api = api; self.session = session; self.store = store
     }
-    func invalidate() { isActive = false }
+    func invalidate() { isActive = false; opened = [:] }
+    /// A brief already read from disk or the service, for showing it without waiting.
+    func opened(date: String) -> PilotBriefContent? { opened[date] }
     private func requireCurrent() async throws {
         guard isActive else { throw PilotError.sessionChanged }
         try await api.auth.requireCurrent(session)
@@ -175,10 +193,10 @@ final class PilotFeedReader {
         try await requireCurrent()
         return items
     }
-    func summaries() async throws -> (items: [PilotBriefSummary], offline: Bool) {
+    func summaries(feedID: UUID? = nil) async throws -> (items: [PilotBriefSummary], offline: Bool) {
         try await requireCurrent()
         do {
-            let items = try await api.engineeringBriefs(session: session)
+            let items = try await api.engineeringBriefs(session: session, feedID: feedID)
             try await requireCurrent()
             try? await store.save(items)
             try await requireCurrent()
@@ -194,6 +212,7 @@ final class PilotFeedReader {
         try await requireCurrent()
         if let cached = try await store.document(date: date) {
             try await requireCurrent()
+            opened[date] = cached
             return cached
         }
         do {
@@ -201,6 +220,7 @@ final class PilotFeedReader {
             try await requireCurrent()
             try? await store.save(content, date: date)
             try await requireCurrent()
+            opened[date] = content
             return content
         } catch {
             await accessFailed(error)
@@ -217,5 +237,5 @@ final class PilotFeedReader {
             await onAccessFailure?(error)
         }
     }
-    func clearCache() async throws { try await store.clear() }
+    func clearCache() async throws { opened = [:]; try await store.clear() }
 }

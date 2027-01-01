@@ -1,3 +1,4 @@
+use pulse_core::BriefAudio;
 use serde::{Deserialize, Serialize};
 
 pub(crate) const SUMMARY_SNIPPET_CHARS: usize = 100;
@@ -30,6 +31,9 @@ pub(crate) struct ManifestEntry {
     /// Article format identifier (e.g. "insight-brief-v3" for V3; null for legacy markdown)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) format: Option<String>,
+    /// Spoken version; absent until it has been made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) audio: Option<BriefAudio>,
 }
 
 impl ManifestEntry {
@@ -54,6 +58,24 @@ impl ManifestEntry {
 mod tests {
     use super::*;
 
+    #[test]
+    fn audio_survives_a_round_trip_and_is_absent_without_it() {
+        let mut entry = make_entry("u", None, None);
+        let plain = serde_json::to_value(&entry).unwrap();
+        assert!(plain.get("audio").is_none());
+        let old: ManifestEntry = serde_json::from_value(plain).unwrap();
+        assert!(old.audio.is_none());
+        let (_, fixture) = pulse_core::fixtures()
+            .into_iter()
+            .find(|(name, _)| *name == "brief")
+            .unwrap();
+        entry.audio = serde_json::from_value(fixture["audio"].clone()).unwrap();
+        assert!(entry.audio.is_some());
+        let json = serde_json::to_vec(&entry).unwrap();
+        let read: ManifestEntry = serde_json::from_slice(&json).unwrap();
+        assert_eq!(read.audio, entry.audio);
+    }
+
     fn make_entry(url: &str, model: Option<&str>, prompt_version: Option<&str>) -> ManifestEntry {
         ManifestEntry {
             date: "2026-03-20".to_string(),
@@ -66,6 +88,7 @@ mod tests {
             prompt_version: prompt_version.map(|s| s.to_string()),
             eval_score: None,
             format: None,
+            audio: None,
         }
     }
 

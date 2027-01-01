@@ -62,6 +62,39 @@ final class PilotReaderTests: XCTestCase {
         XCTAssertTrue(requests.isEmpty, "Offline cached reads must not request current identities")
     }
 
+    func testAFeedConfirmedJustNowIsNotAskedForAgain() async throws {
+        let transport = RecordingTransport([.ok(listJSON)], feeds: .ok(feedsJSON))
+        let (api, _) = try api(transport)
+        let reader = PilotFeedReader(api: api, session: try await session(api), store: store())
+        let result = try await reader.summaries(feedID: UUID(uuidString: feedID))
+        XCTAssertEqual(result.items.count, 1)
+        let paths = await transport.requests.map { $0.url?.path }
+        XCTAssertEqual(paths, ["/v1/feeds/\(feedID)/briefs"])
+    }
+
+    func testAConfirmedFeedStillLosesAccess() async throws {
+        let (api, _) = try api(RecordingTransport([.response(404, "{\"error\":\"not_found\",\"message\":\"membership\"}")], feeds: .ok(feedsJSON)))
+        let reader = PilotFeedReader(api: api, session: try await session(api), store: store())
+        do { _ = try await reader.summaries(feedID: UUID(uuidString: feedID)); XCTFail("Access is gone") }
+        catch { XCTAssertEqual(error as? PilotError, .accessDenied) }
+        XCTAssertFalse(reader.isActive)
+    }
+
+    func testOpenedBriefStaysInMemoryUntilTheCacheOrAccessGoes() async throws {
+        let (api, _) = try api(RecordingTransport([.ok(briefJSON)]))
+        let reader = PilotFeedReader(api: api, session: try await session(api), store: store())
+        XCTAssertNil(reader.opened(date: "2026-10-17"))
+        let first = try await reader.document(date: "2026-10-17")
+        XCTAssertEqual(reader.opened(date: "2026-10-17"), first)
+        try await reader.clearCache()
+        XCTAssertNil(reader.opened(date: "2026-10-17"))
+        try await reader.store.save(first, date: "2026-10-17")
+        _ = try await reader.document(date: "2026-10-17")
+        XCTAssertEqual(reader.opened(date: "2026-10-17"), first, "A brief read from disk stays too")
+        reader.invalidate()
+        XCTAssertNil(reader.opened(date: "2026-10-17"))
+    }
+
     func testPartialOrMalformedNetworkIdentityNeverPairsWithPayload() async throws {
         for suffix in [",\"article_id\":\"44444444-4444-4444-4444-444444444444\"}", ",\"article_id\":\"invalid\",\"brief_id\":\"55555555-5555-5555-5555-555555555555\"}"] {
             let transport = RecordingTransport([.ok(String(briefJSON.dropLast()) + suffix)])

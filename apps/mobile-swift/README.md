@@ -9,7 +9,7 @@ Native iOS app for viewing AI-curated daily software engineering summaries.
 - **Daily Summaries**: One plain list, newest first: title, site and date
 - **Read Marks**: A blue dot on unread briefs, for the newest seven. Kept on the phone per account; Clear cache leaves them, deleting the account removes them
 - **Search**: By title, preview or publisher
-- **Text-to-Speech**: Listen to articles with adjustable speed and pitch
+- **Text-to-Speech**: Listen to articles at an adjustable speed
 - **CarPlay**: Browse articles in the car and listen to a single article or a playlist with auto-advance
 - **Push Notifications**: APNs integration for new summary alerts
 - **Offline Support**: Local caching for offline reading
@@ -40,10 +40,11 @@ EngPulse/
 └── Services/
     ├── APIService.swift        # GCS API client
     ├── ArticleContentLoader.swift # View-independent content fetching
+    ├── BriefAudioLoader.swift  # Audio download and check
     ├── CacheService.swift      # UserDefaults caching
     ├── NotificationService.swift # APNs handling
     ├── SpeechTextBuilder.swift # Spoken text (handles insight-brief JSON)
-    └── TTSService.swift        # Text-to-speech playback + playlist queue
+    └── TTSService.swift        # Playback, on-device fallback + playlist queue
 ```
 
 ## Requirements
@@ -165,16 +166,7 @@ func userNotificationCenter(_:didReceive:withCompletionHandler:)
 
 ### TTSService
 
-Text-to-speech with AVSpeechSynthesizer:
-
-```swift
-// Play/pause toggle
-ttsService.togglePlayPause(content, articleUrl: url)
-
-// Adjust settings
-@AppStorage("ttsSpeechRate") var speechRate: Double = 0.55
-@AppStorage("ttsPitch") var pitch: Double = 1.0
-```
+Plays the audio file the daily job made for the brief (`BriefAudio`). The file is checked against its hash and the last 20 are kept for offline use. If there is no file, or it does not arrive within 20 seconds, the phone reads the text itself and the player says "On-device voice". The app holds no speech key.
 
 ## CarPlay
 

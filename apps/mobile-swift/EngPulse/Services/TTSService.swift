@@ -7,19 +7,36 @@ import MediaPlayer
 // MARK: - TTS State
 enum TTSState {
     case stopped
-    case loading    // Downloading from Cloud TTS
+    case loading    // Getting the article or its audio
     case playing
     case paused
+}
+
+/// Where the sound comes from, shown to testers.
+enum VoiceInUse: String {
+    case sharedFile = "Shared audio file"
+    case phoneWithoutFile = "iOS voice: this brief has no audio file"
+    case phoneAfterFailure = "iOS voice: the audio file did not load"
 }
 
 // MARK: - TTS Service
 @MainActor
 class TTSService: ObservableObject {
-    private var cloudTTS: CloudTTSService?
-    private var localTTS: LocalTTSService?
-    private(set) var isUsingLocalTTS: Bool = false
     private let cacheService: CacheService
+    private let audioLoader: BriefAudioLoader
     private let audioPlayer: AudioPlayerService
+    /// Made on first use, because most briefs never need it.
+    private lazy var localTTS: LocalTTSService = observed(injectedLocalTTS ?? LocalTTSService())
+    private let injectedLocalTTS: LocalTTSService?
+    /// The phone reads this brief itself, because its audio is missing or did not load.
+    @Published private(set) var isUsingOnDeviceVoice = false
+
+    /// Nil while nothing plays.
+    var voiceInUse: VoiceInUse? {
+        guard state == .playing || state == .paused else { return nil }
+        guard isUsingOnDeviceVoice else { return .sharedFile }
+        return retryAudio == nil ? .phoneWithoutFile : .phoneAfterFailure
+    }
 
     @Published var state: TTSState = .stopped {
         didSet {
@@ -41,41 +58,28 @@ class TTSService: ObservableObject {
 
     // Settings
     @AppStorage("ttsSpeechRate") var speechRate: Double = 0.55
-    @AppStorage("ttsPitch") var pitch: Double = 1.0
-    @AppStorage("ttsVoice") var selectedVoice: String = Neural2Voice.maleJ.rawValue
 
-    private var currentText: String?
     private var retryText: String?
+    private var retryAudio: BriefAudio?
     private var speechTask: Task<Void, Never>?
     private var playbackID = UUID()
     private let startupTimeout: Duration
+    private let audioTimeout: Duration
     private var startupTask: Task<Void, Never>?
-    private var currentCacheKey: String?
     private var cancellables = Set<AnyCancellable>()
     private var isActive = true
 
-    init(cacheService: CacheService = CacheService(), cloudTTS: CloudTTSService? = nil,
-         audioPlayer: AudioPlayerService? = nil, startupTimeout: Duration = .seconds(45)) {
+    init(cacheService: CacheService = CacheService(), audioLoader: BriefAudioLoader = BriefAudioLoader(),
+         audioPlayer: AudioPlayerService? = nil, localTTS: LocalTTSService? = nil,
+         startupTimeout: Duration = .seconds(45), audioTimeout: Duration = .seconds(20)) {
         self.startupTimeout = startupTimeout
+        self.audioTimeout = audioTimeout
         self.cacheService = cacheService
+        self.audioLoader = audioLoader
         self.audioPlayer = audioPlayer ?? AudioPlayerService()
-
-        if let cloudTTS = cloudTTS {
-            self.cloudTTS = cloudTTS
-        } else if let apiKey = Bundle.main.infoDictionary?["GoogleCloudTTSAPIKey"] as? String,
-                  !apiKey.isEmpty,
-                  apiKey != "YOUR_API_KEY" {
-            self.cloudTTS = CloudTTSService(apiKey: apiKey)
-        } else {
-            print("Warning: Google Cloud TTS API key not configured — falling back to local TTS")
-            self.localTTS = LocalTTSService()
-            self.isUsingLocalTTS = true
-        }
+        self.injectedLocalTTS = localTTS
 
         setupAudioPlayerObservers()
-        if isUsingLocalTTS {
-            setupLocalTTSObservers()
-        }
 
         NowPlayingService.shared.configure(
             onPlay: { [weak self] in self?.resume() },
@@ -91,6 +95,7 @@ class TTSService: ObservableObject {
         guard isActive else { return }
         if isPlaying {
             state = .playing
+            if isUsingOnDeviceVoice { NowPlayingService.shared.updateProgress(currentTime: 0, isPlaying: true) }
         } else if state == .playing {
             // Abnormal stop (decode error, external interruption). Natural
             // finishes arrive via the players' finish callbacks, which always
@@ -128,10 +133,12 @@ class TTSService: ObservableObject {
 
     private func setupAudioPlayerObservers() {
         audioPlayer.onPlaybackFinished = { [weak self] in
-            self?.handleTrackFinished(clearPosition: true)
+            guard let self, !self.isUsingOnDeviceVoice else { return }
+            self.handleTrackFinished(clearPosition: true)
         }
         audioPlayer.onPlaybackFailed = { [weak self] in
-            self?.handleQueueItemFailure(AudioPlayerService.PlaybackError.unavailable())
+            guard let self, !self.isUsingOnDeviceVoice else { return }
+            self.handleQueueItemFailure(AudioPlayerService.PlaybackError.unavailable())
         }
 
         audioPlayer.$isPlaying
@@ -139,7 +146,7 @@ class TTSService: ObservableObject {
             .map { [weak self] in (self?.playbackID, $0) }
             .receive(on: DispatchQueue.main)
             .sink { [weak self] event in
-                guard let self, event.0 == self.playbackID,
+                guard let self, !self.isUsingOnDeviceVoice, event.0 == self.playbackID,
                       event.1 == self.audioPlayer.isPlaying else { return }
                 self.handlePlaybackStateChange(event.1)
             }
@@ -148,7 +155,7 @@ class TTSService: ObservableObject {
         audioPlayer.$progress
             .receive(on: RunLoop.main)
             .sink { [weak self] newProgress in
-                guard let self = self, self.isActive else { return }
+                guard let self = self, self.isActive, !self.isUsingOnDeviceVoice else { return }
                 guard abs(self.progress - newProgress) > 0.001 else { return }
                 self.progress = newProgress
                 if self.state == .playing {
@@ -161,20 +168,19 @@ class TTSService: ObservableObject {
             .store(in: &cancellables)
     }
 
-    private func setupLocalTTSObservers() {
-        guard let localTTS = localTTS else { return }
-
+    private func observed(_ localTTS: LocalTTSService) -> LocalTTSService {
         localTTS.onSpeechFinished = { [weak self] in
-            self?.handleTrackFinished(clearPosition: false)
+            guard let self, self.isUsingOnDeviceVoice else { return }
+            self.handleTrackFinished(clearPosition: false)
         }
 
         localTTS.$isPlaying
             .removeDuplicates()
             .map { [weak self] in (self?.playbackID, $0) }
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] event in
-                guard let self, event.0 == self.playbackID,
-                      event.1 == self.localTTS?.isPlaying else { return }
+            .sink { [weak self, weak localTTS] event in
+                guard let self, self.isUsingOnDeviceVoice, event.0 == self.playbackID,
+                      event.1 == localTTS?.isPlaying else { return }
                 self.handlePlaybackStateChange(event.1)
             }
             .store(in: &cancellables)
@@ -182,71 +188,112 @@ class TTSService: ObservableObject {
         localTTS.$progress
             .receive(on: RunLoop.main)
             .sink { [weak self] newProgress in
-                guard let self = self, self.isActive, abs(self.progress - newProgress) > 0.001 else { return }
+                guard let self = self, self.isActive, self.isUsingOnDeviceVoice,
+                      abs(self.progress - newProgress) > 0.001 else { return }
                 self.progress = newProgress
             }
             .store(in: &cancellables)
+        return localTTS
     }
 
     // MARK: - Public Methods
 
-    /// Start speaking text, stopping any current playback first
-    func startSpeaking(_ text: String, articleUrl: String? = nil, articleTitle: String? = nil) {
+    /// Play a brief's audio, or read its text on the phone, stopping any current playback first
+    func startSpeaking(_ text: String, audio: BriefAudio? = nil, articleUrl: String? = nil, articleTitle: String? = nil) {
         guard isActive else { return }
         // Stop while currentArticleUrl still points at the previous article, so its
         // resume position is saved under its own URL — not the new article's.
         stopPlayback()
         currentArticleUrl = articleUrl
         currentArticleTitle = articleTitle
-        retryText = text
         let attempt = playbackID
 
         errorMessage = nil
         NowPlayingService.shared.setTrack(title: articleTitle ?? "Eng Pulse", duration: 0)
         state = .loading
-        startStartupDeadline(attempt: attempt)
-        beginSpeaking(text, attempt: attempt)
+        beginSpeaking(text, audio: audio, attempt: attempt)
     }
 
-    private func beginSpeaking(_ text: String, attempt: UUID) {
+    private func beginSpeaking(_ text: String, audio: BriefAudio?, attempt: UUID) {
         retryText = text
-
-        if isUsingLocalTTS, let localTTS = localTTS {
-            state = .loading
-            let textToClean = text
-            speechTask = Task {
-                let cleanedText = await Task.detached(priority: .userInitiated) {
-                    TextCleaner.cleanForSpeech(textToClean)
-                }.value
-                // A newer article may have started while this text was cleaning
-                guard self.isCurrentStartup(attempt) else { return }
-                self.currentText = cleanedText
-                localTTS.speak(text: cleanedText, rate: self.speechRate, pitch: self.pitch)
-                // state = .playing is set by the localTTS.$isPlaying observer
-            }
-        } else {
-            guard cloudTTS != nil else {
-                errorMessage = "Audio playback is not available. Please check app settings."
-                return
-            }
-            state = .loading
-            speechTask = Task {
-                await performSpeak(text, attempt: attempt)
+        retryAudio = audio
+        guard let audio else {
+            speakOnDevice(text, attempt: attempt)
+            return
+        }
+        startDeadline(audioTimeout, attempt: attempt) { $0.speakOnDevice(text, attempt: attempt) }
+        speechTask = Task {
+            do {
+                try await play(audio, attempt: attempt)
+            } catch {
+                guard isCurrentStartup(attempt) else { return }
+                if error is AudioPlayerService.PlaybackError {
+                    // No output for this voice means none for the other.
+                    handleQueueItemFailure(error)
+                } else {
+                    print("Brief audio unavailable: \(error)")
+                    speakOnDevice(text, attempt: attempt)
+                }
             }
         }
+    }
+
+    private func play(_ audio: BriefAudio, attempt: UUID) async throws {
+        let file: URL
+        if let saved = await cacheService.audioURL(for: audio) {
+            file = saved
+        } else {
+            let data = try await audioLoader.data(for: audio)
+            guard isCurrentStartup(attempt) else { return }
+            file = try await cacheService.saveAudio(data, for: audio)
+            Task.detached(priority: .background) { [cacheService] in await cacheService.cleanupOldAudio() }
+        }
+        guard isCurrentStartup(attempt) else { return }
+        do {
+            try audioPlayer.play(from: file, rate: Self.playbackRate(setting: speechRate, audioSpeed: audio.speed))
+        } catch {
+            if !(error is AudioPlayerService.PlaybackError) { await cacheService.removeAudio(for: audio) }
+            throw error
+        }
+        restoreSavedPosition(for: currentArticleUrl)
+        state = .playing
+        publishNowPlayingTrack()
+    }
+
+    private func speakOnDevice(_ text: String, attempt: UUID) {
+        startupTask?.cancel()
+        startupTask = nil
+        speechTask?.cancel()
+        isUsingOnDeviceVoice = true
+        speechTask = Task {
+            let cleanedText = await Task.detached(priority: .userInitiated) {
+                TextCleaner.cleanForSpeech(text)
+            }.value
+            // A newer article may have started while this text was cleaning
+            guard isCurrentStartup(attempt) else { return }
+            localTTS.speak(text: cleanedText, rate: speechRate)
+            // state = .playing is set by the localTTS.$isPlaying observer
+        }
+    }
+
+    /// The speed setting as a multiple of the speed the audio was made at.
+    static func playbackRate(setting: Double, audioSpeed: Double) -> Double {
+        let rate = (0.75 + (setting - 0.25) * 1.5) / audioSpeed
+        return min(max((rate * 1000).rounded() / 1000, 0.5), 2)
     }
 
     private func isCurrentStartup(_ attempt: UUID) -> Bool {
         playbackID == attempt && state == .loading && !Task.isCancelled
     }
 
-    private func startStartupDeadline(attempt: UUID) {
-        startupTask = Task { [weak self, startupTimeout] in
+    private func startDeadline(_ limit: Duration, attempt: UUID, onTimeout: @escaping @MainActor (TTSService) -> Void) {
+        startupTask?.cancel()
+        startupTask = Task { [weak self] in
             do {
-                try await Task.sleep(for: startupTimeout)
+                try await Task.sleep(for: limit)
             } catch { return }
             guard let self, self.isCurrentStartup(attempt) else { return }
-            self.handleQueueItemFailure(URLError(.timedOut))
+            onTimeout(self)
         }
     }
 
@@ -260,69 +307,7 @@ class TTSService: ObservableObject {
         startupTask = nil
     }
 
-    private func performSpeak(_ text: String, attempt: UUID) async {
-        guard let cloudTTS = cloudTTS else { return }
-
-        let expectedUrl = currentArticleUrl
-
-        // Clean text off main actor
-        let cleanedText = await Task.detached(priority: .userInitiated) {
-            TextCleaner.cleanForSpeech(text)
-        }.value
-
-        guard isCurrentStartup(attempt) else { return }
-        currentText = cleanedText
-
-        do {
-            let config = TTSConfiguration.fromAppStorage(
-                rate: speechRate,
-                pitch: pitch,
-                voice: selectedVoice
-            )
-
-            let cacheKey = await cacheService.generateAudioCacheKey(text: cleanedText, configKey: config.cacheKey)
-            guard isCurrentStartup(attempt) else { return }
-            currentCacheKey = cacheKey
-
-            if let cachedURL = await cacheService.getCachedAudioURL(for: cacheKey) {
-                guard isCurrentStartup(attempt) else { return }
-                try audioPlayer.play(from: cachedURL)
-                restoreSavedPosition(for: expectedUrl)
-                state = .playing
-                publishNowPlayingTrack()
-                return
-            }
-
-            let audioData = try await cloudTTS.synthesize(text: cleanedText, config: config)
-            guard isCurrentStartup(attempt) else { return }
-
-            try await cacheService.cacheAudio(audioData, for: cacheKey)
-            guard isCurrentStartup(attempt) else { return }
-
-            if let audioURL = await cacheService.getCachedAudioURL(for: cacheKey) {
-                guard isCurrentStartup(attempt) else { return }
-                try audioPlayer.play(from: audioURL)
-                restoreSavedPosition(for: expectedUrl)
-                state = .playing
-                publishNowPlayingTrack()
-
-                Task.detached(priority: .background) { [cacheService] in
-                    await cacheService.cleanupOldAudio()
-                }
-            } else {
-                throw CloudTTSError.decodingError
-            }
-
-        } catch {
-            if isCurrentStartup(attempt) {
-                handleQueueItemFailure(error)
-                print("TTS error: \(error)")
-            }
-        }
-    }
-
-    /// Shared failure policy for both queue stages (content fetch and audio
-    /// synthesis): skip past one bad article, but stop on errors that would
+    /// Shared failure policy for the article text and the audio output: skip past one bad article, but stop on errors that would
     /// hit every remaining item too.
     private func handleQueueItemFailure(_ error: Error) {
         cancelPendingStartup()
@@ -349,9 +334,6 @@ class TTSService: ObservableObject {
         if case ArticleContentLoader.LoadError.httpError(let statusCode) = error {
             return statusCode >= 500 || [401, 403, 408, 429].contains(statusCode)
         }
-        if case CloudTTSError.httpError(let statusCode) = error {
-            return statusCode >= 500 || [401, 403, 408, 429].contains(statusCode)
-        }
         return false
     }
 
@@ -370,8 +352,8 @@ class TTSService: ObservableObject {
     func pause() {
         guard state == .playing else { return }
         savePlaybackPosition()
-        if isUsingLocalTTS {
-            localTTS?.pause()
+        if isUsingOnDeviceVoice {
+            localTTS.pause()
         } else {
             audioPlayer.pause()
         }
@@ -386,8 +368,8 @@ class TTSService: ObservableObject {
     func resume() {
         guard isActive else { return }
         if state == .paused {
-            if isUsingLocalTTS {
-                localTTS?.resume()
+            if isUsingOnDeviceVoice {
+                localTTS.resume()
             } else {
                 do {
                     try audioPlayer.resume()
@@ -401,7 +383,7 @@ class TTSService: ObservableObject {
             if !queue.isEmpty {
                 playCurrentQueueItem()
             } else if let text = retryText {
-                startSpeaking(text, articleUrl: currentArticleUrl, articleTitle: currentArticleTitle)
+                startSpeaking(text, audio: retryAudio, articleUrl: currentArticleUrl, articleTitle: currentArticleTitle)
             }
         }
     }
@@ -411,16 +393,16 @@ class TTSService: ObservableObject {
         // URL identity is insufficient for retries and A → B → A transitions.
         cancelPendingStartup()
         savePlaybackPosition()
-        if isUsingLocalTTS {
-            localTTS?.stop()
+        if isUsingOnDeviceVoice {
+            localTTS.stop()
         } else {
             audioPlayer.stop()
         }
         state = .stopped
         progress = 0.0
-        currentText = nil
+        isUsingOnDeviceVoice = false
         retryText = nil
-        currentCacheKey = nil
+        retryAudio = nil
         errorMessage = nil
         NowPlayingService.shared.clearNowPlaying()
     }
@@ -444,13 +426,14 @@ class TTSService: ObservableObject {
 
     /// Text is an autoclosure so pause/resume taps don't pay for building the
     /// speech text (insight briefs decode JSON to produce it).
-    func togglePlayPause(_ text: @autoclosure () -> String, articleUrl: String? = nil, articleTitle: String? = nil) {
+    func togglePlayPause(_ text: @autoclosure () -> String, audio: BriefAudio? = nil,
+                         articleUrl: String? = nil, articleTitle: String? = nil) {
         if currentArticleUrl == articleUrl, state == .playing || state == .paused {
             togglePauseResume()
         } else {
             // Playing a single article directly abandons any playlist
             clearQueue()
-            startSpeaking(text(), articleUrl: articleUrl, articleTitle: articleTitle)
+            startSpeaking(text(), audio: audio, articleUrl: articleUrl, articleTitle: articleTitle)
         }
     }
 
@@ -509,7 +492,7 @@ class TTSService: ObservableObject {
         currentArticleTitle = summary.title
         state = .loading
         let attempt = playbackID
-        startStartupDeadline(attempt: attempt)
+        startDeadline(startupTimeout, attempt: attempt) { $0.handleQueueItemFailure(URLError(.timedOut)) }
         NowPlayingService.shared.setTrack(title: summary.title, duration: 0)
         NowPlayingService.shared.updateProgress(currentTime: 0, isPlaying: false)
 
@@ -519,7 +502,7 @@ class TTSService: ObservableObject {
                 let content = try await ArticleContentLoader.load(summary, cacheService: self.cacheService)
                 guard self.isCurrentStartup(attempt) else { return }
                 let text = SpeechTextBuilder.speechText(for: summary, content: content)
-                self.beginSpeaking(text, attempt: attempt)
+                self.beginSpeaking(text, audio: summary.audio, attempt: attempt)
             } catch {
                 guard self.isCurrentStartup(attempt) else { return }
                 self.handleQueueItemFailure(error)
@@ -545,7 +528,8 @@ class TTSService: ObservableObject {
     private func publishNowPlayingTrack() {
         NowPlayingService.shared.setTrack(
             title: currentArticleTitle ?? "Eng Pulse",
-            duration: audioPlayer.duration
+            duration: audioPlayer.duration,
+            rate: audioPlayer.rate
         )
         NowPlayingService.shared.updateProgress(
             currentTime: audioPlayer.currentTime,
@@ -555,23 +539,23 @@ class TTSService: ObservableObject {
 
     func skipForward(seconds: TimeInterval = 15) {
         guard state == .playing || state == .paused else { return }
-        guard !isUsingLocalTTS else { return }
+        guard !isUsingOnDeviceVoice else { return }
         audioPlayer.seek(by: seconds)
     }
 
     func skipBackward(seconds: TimeInterval = 15) {
         guard state == .playing || state == .paused else { return }
-        guard !isUsingLocalTTS else { return }
+        guard !isUsingOnDeviceVoice else { return }
         audioPlayer.seek(by: -seconds)
     }
 
     var currentTimeFormatted: String {
-        guard !isUsingLocalTTS else { return "" }
+        guard !isUsingOnDeviceVoice else { return "" }
         return formatTime(audioPlayer.currentTime)
     }
 
     var durationFormatted: String {
-        guard !isUsingLocalTTS else { return "" }
+        guard !isUsingOnDeviceVoice else { return "" }
         return formatTime(audioPlayer.duration)
     }
 

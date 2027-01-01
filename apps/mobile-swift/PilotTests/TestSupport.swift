@@ -34,13 +34,18 @@ actor RecordingTransport: PilotTransport {
         static func ok(_ body: String) -> Reply { .response(200, body) }
     }
     private var replies: [Reply]
+    private let feeds: Reply?
     private(set) var requests: [URLRequest] = []
-    init(_ replies: [Reply]) { self.replies = replies }
+    /// Replies go out in order. The feeds request can have its own reply, because it is sent together with the account request.
+    init(_ replies: [Reply], feeds: Reply? = nil) { self.replies = replies; self.feeds = feeds }
     func firstRequest() -> URLRequest? { requests.first }
     func send(_ request: URLRequest) async throws -> (Data, Int) {
         requests.append(request)
-        guard !replies.isEmpty else { throw URLError(.badServerResponse) }
-        switch replies.removeFirst() {
+        let reply: Reply
+        if let feeds, request.url?.lastPathComponent == "feeds" { reply = feeds }
+        else if replies.isEmpty { throw URLError(.badServerResponse) }
+        else { reply = replies.removeFirst() }
+        switch reply {
         case .response(let status, let body): return (Data(body.utf8), status)
         case .failure(let error): throw error
         }
@@ -70,6 +75,14 @@ actor PausedTransport: PilotTransport {
 
     func respond(_ index: Int, status: Int = 200, body: String = "{}") {
         pending.removeValue(forKey: index)?.resume(returning: (Data(body.utf8), status))
+    }
+
+    /// Answers the waiting request for a path, whichever order the requests came in.
+    func respond(_ path: String, status: Int = 200, body: String = "{}") {
+        guard let index = pending.keys.sorted().first(where: { requests[$0].url?.lastPathComponent == path }) else {
+            return XCTFail("No request for \(path) is waiting")
+        }
+        respond(index, status: status, body: body)
     }
 }
 

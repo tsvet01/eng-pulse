@@ -20,14 +20,99 @@ final class PilotAccountTests: XCTestCase {
         let model = PilotAccountModel(auth: auth, api: PilotAPIClient(configuration: .test, auth: auth,
             transport: transport), admissionStorage: admission)
         let restore = Task { await model.restore() }
-        await transport.waitForRequests(1)
+        await transport.waitForRequests(2)
         if case .admitted(_, let user) = model.phase {
             XCTAssertEqual(user.id, userA)
         } else { XCTFail("A verified returning account must open while the server is still pending") }
-        await transport.respond(0, status: 403, body: "{\"error\":\"forbidden\"}")
+        await transport.respond("me", status: 403, body: "{\"error\":\"forbidden\"}")
+        await transport.respond("feeds", body: verifiedEngineeringFeed)
         await restore.value
         guard case .blocked = model.phase else { return XCTFail("Server revocation must remove the reader") }
         XCTAssertNil(try admission.read())
+    }
+
+    /// Two requests, or a failure when the second never comes.
+    private func bothRequests(_ transport: PausedTransport) async throws {
+        for _ in 0..<200 where await transport.requests.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        let paths = await transport.requests.compactMap { $0.url?.lastPathComponent }
+        struct NotTogether: Error {}
+        XCTAssertEqual(paths.sorted(), ["feeds", "me"], "Both are sent before any reply")
+        if paths.count != 2 { throw NotTogether() }
+    }
+
+    func testAccountAndFeedAreCheckedTogether() async throws {
+        let auth = PilotAuthClient(configuration: .test, transport: RecordingTransport([]),
+            storage: MemoryCredentials(data: try JSONEncoder().encode(testSession())))
+        let transport = PausedTransport()
+        let model = PilotAccountModel(auth: auth, api: PilotAPIClient(configuration: .test, auth: auth, transport: transport))
+        let restore = Task { await model.restore() }
+        try await bothRequests(transport)
+        await transport.respond("feeds", body: verifiedEngineeringFeed)
+        await transport.respond("me", body: admittedUser)
+        let feed = await restore.value
+        XCTAssertEqual(feed, UUID(uuidString: "33333333-3333-3333-3333-333333333333"))
+        guard case .admitted = model.phase else { return XCTFail("Both replies admit the account") }
+    }
+
+    func testInviteIsAskedForWhicheverReplyComesFirst() async throws {
+        for order in [["me", "feeds"], ["feeds", "me"]] {
+            let auth = PilotAuthClient(configuration: .test, transport: RecordingTransport([]),
+                storage: MemoryCredentials(data: try JSONEncoder().encode(testSession())))
+            let transport = PausedTransport()
+            let model = PilotAccountModel(auth: auth, api: PilotAPIClient(configuration: .test, auth: auth, transport: transport))
+            let restore = Task { await model.restore() }
+            try await bothRequests(transport)
+            for path in order {
+                await transport.respond(path, status: 403, body: path == "me" ? "{\"error\":\"invite_required\"}" : "{\"error\":\"forbidden\"}")
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let feed = await restore.value
+            XCTAssertNil(feed)
+            guard case .needsInvite = model.phase else { return XCTFail("The account's own answer decides, \(order)") }
+        }
+    }
+
+    func testRefusedRenewalAsksToSignInAgainOnce() async throws {
+        for _ in 0..<20 { // The two requests can meet the refusal in either order.
+            let authTransport = RecordingTransport([.response(400, "{}")])
+            let auth = PilotAuthClient(configuration: .test, transport: authTransport,
+                storage: MemoryCredentials(data: try JSONEncoder().encode(testSession())))
+            let model = PilotAccountModel(auth: auth, api: PilotAPIClient(configuration: .test, auth: auth,
+                transport: RecordingTransport([.response(401, "{}")], feeds: .response(401, "{}"))))
+            await model.restore()
+            XCTAssertEqual(model.phase, .signedOut)
+            XCTAssertEqual(model.errorMessage, PilotError.signInRequired.localizedDescription)
+            let renewals = await authTransport.requests.count
+            XCTAssertEqual(renewals, 1)
+        }
+    }
+
+    func testOfflineRestoreConfirmsNoFeed() async throws {
+        let receipt = Data("{\"identity\":\"\(userA)\",\"feed\":\"engineering\",\"user\":{\"id\":\"\(userA)\",\"email\":\"pilot@example.com\",\"is_admin\":false}}".utf8)
+        let auth = PilotAuthClient(configuration: .test, transport: RecordingTransport([]),
+            storage: MemoryCredentials(data: try JSONEncoder().encode(testSession())))
+        let model = PilotAccountModel(auth: auth, api: PilotAPIClient(configuration: .test, auth: auth,
+            transport: RecordingTransport([.response(503, "{}")], feeds: .ok(verifiedEngineeringFeed))), admissionStorage: MemoryCredentials(data: receipt))
+        let feed = await model.restore()
+        XCTAssertNil(feed)
+        guard case .admitted = model.phase else { return XCTFail("Saved briefs stay readable") }
+    }
+
+    func testTheServiceIsConnectedWhileTheSignInRenews() async throws {
+        let authTransport = PausedTransport()
+        let auth = PilotAuthClient(configuration: .test, transport: authTransport,
+            storage: MemoryCredentials(data: try JSONEncoder().encode(testSession(expiresAt: 1))))
+        let transport = RecordingTransport([.ok("{}"), .ok(admittedUser)], feeds: .ok(verifiedEngineeringFeed))
+        let model = PilotAccountModel(auth: auth, api: PilotAPIClient(configuration: .test, auth: auth, transport: transport))
+        let restore = Task { await model.restore() }
+        await authTransport.waitForRequests(1)
+        for _ in 0..<100 where await transport.requests.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        let early = await transport.requests
+        XCTAssertEqual(early.map { $0.url?.absoluteString }, ["https://api.example.com/healthz"])
+        XCTAssertNil(early.first?.value(forHTTPHeaderField: "Authorization"), "The old sign-in is not sent")
+        await authTransport.respond(0, body: sessionJSON(access: "renewed"))
+        await restore.value
+        guard case .admitted = model.phase else { return XCTFail("The renewed sign-in opens the account") }
     }
 
     func testStartupNeverOpensAnotherIdentityOrAnUnverifiedReceipt() async throws {
@@ -41,9 +126,10 @@ final class PilotAccountTests: XCTestCase {
             let model = PilotAccountModel(auth: auth, api: PilotAPIClient(configuration: .test, auth: auth,
                 transport: transport), admissionStorage: MemoryCredentials(data: Data(receipt.utf8)))
             let restore = Task { await model.restore() }
-            await transport.waitForRequests(1)
+            await transport.waitForRequests(2)
             if case .admitted = model.phase { XCTFail("Unverified or unrelated receipt must not open saved articles") }
-            await transport.respond(0, status: 503)
+            await transport.respond("me", status: 503)
+            await transport.respond("feeds", status: 503)
             await restore.value
             guard case .waiting = model.phase else { return XCTFail("Keep unverified accounts outside the reader") }
         }
@@ -55,9 +141,8 @@ final class PilotAccountTests: XCTestCase {
         let api = PilotAPIClient(configuration: .test, auth: auth, transport: RecordingTransport([
             .response(403, "{\"error\":\"invite_required\"}"),
             .response(422, "{\"error\":\"bad_request\"}"),
-            .response(201, "{\"id\":\"\(userA)\",\"email\":\"pilot@example.com\",\"is_admin\":false}"),
-            .ok(verifiedEngineeringFeed)
-        ]))
+            .response(201, "{\"id\":\"\(userA)\",\"email\":\"pilot@example.com\",\"is_admin\":false}")
+        ], feeds: .ok(verifiedEngineeringFeed)))
         let model = PilotAccountModel(auth: auth, api: api)
         await model.restore()
         guard case .needsInvite = model.phase else { return XCTFail("Show invite entry") }
@@ -72,7 +157,7 @@ final class PilotAccountTests: XCTestCase {
 
     func testAPIOutageAfterSignInDoesNotLookLikeSuccessfulAdmission() async throws {
         let auth = PilotAuthClient(configuration: .test, transport: RecordingTransport([.ok(sessionJSON())]), storage: MemoryCredentials())
-        let api = PilotAPIClient(configuration: .test, auth: auth, transport: RecordingTransport([.response(503, "{}")]))
+        let api = PilotAPIClient(configuration: .test, auth: auth, transport: RecordingTransport([.response(503, "{}")], feeds: .response(503, "{}")))
         let model = PilotAccountModel(auth: auth, api: api)
         await model.verifyCode(email: "pilot@example.com", code: "123456")
         guard case .waiting = model.phase else { return XCTFail("Keep authenticated session but do not admit") }
@@ -81,7 +166,7 @@ final class PilotAccountTests: XCTestCase {
     func testDisabledAccountCannotEnterAnotherInvite() async throws {
         let auth = PilotAuthClient(configuration: .test, transport: RecordingTransport([]),
             storage: MemoryCredentials(data: try JSONEncoder().encode(testSession())))
-        let api = PilotAPIClient(configuration: .test, auth: auth, transport: RecordingTransport([.response(403, "{\"error\":\"forbidden\"}")]))
+        let api = PilotAPIClient(configuration: .test, auth: auth, transport: RecordingTransport([.response(403, "{\"error\":\"forbidden\"}")], feeds: .response(403, "{\"error\":\"forbidden\"}")))
         let model = PilotAccountModel(auth: auth, api: api)
         await model.restore()
         guard case .blocked = model.phase else { return XCTFail("Disabled account must not receive invitation prompt") }
@@ -94,9 +179,10 @@ final class PilotAccountTests: XCTestCase {
         let api = PilotAPIClient(configuration: .test, auth: auth, transport: transport)
         let model = PilotAccountModel(auth: auth, api: api)
         let restore = Task { await model.restore() }
-        await transport.waitForRequests(1)
+        await transport.waitForRequests(2)
         await model.signOut()
-        await transport.respond(0, body: "{\"id\":\"\(userA)\",\"email\":\"pilot@example.com\",\"is_admin\":true}")
+        await transport.respond("me", body: "{\"id\":\"\(userA)\",\"email\":\"pilot@example.com\",\"is_admin\":true}")
+        await transport.respond("feeds", body: verifiedEngineeringFeed)
         await restore.value
         XCTAssertEqual(model.phase, .signedOut)
         XCTAssertNil(try store.read())
@@ -143,11 +229,12 @@ final class PilotAccountTests: XCTestCase {
         let auth = PilotAuthClient(configuration: .test, transport: RecordingTransport([]), storage: credentials)
         let userJSON = "{\"id\":\"\(userA)\",\"email\":\"pilot@example.com\",\"is_admin\":true}"
         let first = PilotAccountModel(auth: auth, api: PilotAPIClient(configuration: .test, auth: auth,
-            transport: RecordingTransport([.ok(userJSON), .ok(verifiedEngineeringFeed)])), admissionStorage: admission)
+            transport: RecordingTransport([.ok(userJSON)], feeds: .ok(verifiedEngineeringFeed))), admissionStorage: admission)
         await first.restore()
         XCTAssertNotNil(try admission.read())
         let offline = PilotAccountModel(auth: auth, api: PilotAPIClient(configuration: .test, auth: auth,
-            transport: RecordingTransport([.failure(URLError(.notConnectedToInternet))])), admissionStorage: admission)
+            transport: RecordingTransport([.failure(URLError(.notConnectedToInternet))], feeds: .failure(URLError(.notConnectedToInternet)))),
+            admissionStorage: admission)
         await offline.restore()
         if case .admitted(_, let user) = offline.phase { XCTAssertEqual(user.id, userA) }
         else { XCTFail("Previously admitted identity can read its saved data offline") }
@@ -155,7 +242,8 @@ final class PilotAccountTests: XCTestCase {
             identity: PilotIdentity(id: userB, email: "b@example.com"))
         let otherAuth = PilotAuthClient(configuration: .test, transport: RecordingTransport([]), storage: MemoryCredentials(data: try JSONEncoder().encode(b)))
         let other = PilotAccountModel(auth: otherAuth, api: PilotAPIClient(configuration: .test, auth: otherAuth,
-            transport: RecordingTransport([.failure(URLError(.notConnectedToInternet))])), admissionStorage: admission)
+            transport: RecordingTransport([.failure(URLError(.notConnectedToInternet))], feeds: .failure(URLError(.notConnectedToInternet)))),
+            admissionStorage: admission)
         await other.restore()
         guard case .waiting = other.phase else { return XCTFail("Never reuse another identity's admission") }
     }
@@ -165,7 +253,7 @@ final class PilotAccountTests: XCTestCase {
         let admission = MemoryCredentials(data: receipt)
         let auth = PilotAuthClient(configuration: .test, transport: RecordingTransport([]), storage: MemoryCredentials(data: try JSONEncoder().encode(testSession())))
         let model = PilotAccountModel(auth: auth, api: PilotAPIClient(configuration: .test, auth: auth,
-            transport: RecordingTransport([.response(403, "{\"error\":\"forbidden\"}")])), admissionStorage: admission)
+            transport: RecordingTransport([.response(403, "{\"error\":\"forbidden\"}")], feeds: .response(403, "{\"error\":\"forbidden\"}"))), admissionStorage: admission)
         await model.restore()
         guard case .blocked = model.phase else { return XCTFail("Block denied account") }
         XCTAssertNil(try admission.read())
@@ -191,18 +279,16 @@ final class PilotAccountTests: XCTestCase {
             api: PilotAPIClient(configuration: .test, auth: auth, transport: transport), admissionStorage: admission)
         let userJSON = "{\"id\":\"\(userA)\",\"email\":\"pilot@example.com\",\"is_admin\":true}"
         let initial = Task { await model.restore() }
-        await transport.waitForRequests(1)
-        await transport.respond(0, body: userJSON)
         await transport.waitForRequests(2)
-        await transport.respond(1, body: verifiedEngineeringFeed)
+        await transport.respond("me", body: userJSON)
+        await transport.respond("feeds", body: verifiedEngineeringFeed)
         await initial.value
         let session = try XCTUnwrap(model.phase.session)
         let refresh = Task { await model.restore() }
-        await transport.waitForRequests(3)
-        model.readerFailed(.accessDenied, session: session)
-        await transport.respond(2, body: userJSON)
         await transport.waitForRequests(4)
-        await transport.respond(3, body: verifiedEngineeringFeed)
+        model.readerFailed(.accessDenied, session: session)
+        await transport.respond("me", body: userJSON)
+        await transport.respond("feeds", body: verifiedEngineeringFeed)
         await refresh.value
         XCTAssertEqual(model.phase, .blocked(session))
         XCTAssertNil(try admission.read())
@@ -242,9 +328,8 @@ final class PilotAccountTests: XCTestCase {
         let admission = MemoryCredentials()
         let api = PilotAPIClient(configuration: .test, auth: auth, transport: RecordingTransport([
             .response(403, "{\"error\":\"invite_required\"}"),
-            .ok("{\"id\":\"\(userA)\",\"email\":\"pilot@example.com\",\"is_admin\":false}"),
-            .ok("[]")
-        ]))
+            .ok("{\"id\":\"\(userA)\",\"email\":\"pilot@example.com\",\"is_admin\":false}")
+        ], feeds: .ok("[]")))
         let model = PilotAccountModel(auth: auth, api: api, admissionStorage: admission)
         await model.restore()
         await model.acceptInvite("already-registered")
@@ -257,7 +342,7 @@ final class PilotAccountTests: XCTestCase {
         let auth = PilotAuthClient(configuration: .test, transport: RecordingTransport([]),
             storage: MemoryCredentials(data: try JSONEncoder().encode(testSession())))
         let model = PilotAccountModel(auth: auth, api: PilotAPIClient(configuration: .test, auth: auth,
-            transport: RecordingTransport([.response(503, "{}")])), admissionStorage: MemoryCredentials(data: receipt))
+            transport: RecordingTransport([.response(503, "{}")], feeds: .response(503, "{}"))), admissionStorage: MemoryCredentials(data: receipt))
         await model.restore()
         guard case .waiting = model.phase else { return XCTFail("Require one verified feed admission before offline reading") }
     }
@@ -286,7 +371,7 @@ final class PilotAccountTests: XCTestCase {
         let admission = MemoryCredentials()
         let authTransport = RecordingTransport([.response(204, ""), .response(403, "{}")])
         let auth = PilotAuthClient(configuration: .test, transport: authTransport, storage: store)
-        let apiTransport = RecordingTransport([.ok(admittedUser), .ok(verifiedEngineeringFeed), .response(204, "")])
+        let apiTransport = RecordingTransport([.ok(admittedUser), .response(204, "")], feeds: .ok(verifiedEngineeringFeed))
         let model = PilotAccountModel(auth: auth, api: PilotAPIClient(configuration: .test, auth: auth, transport: apiTransport),
             admissionStorage: admission)
         await model.restore()
@@ -309,7 +394,7 @@ final class PilotAccountTests: XCTestCase {
         let auth = PilotAuthClient(configuration: .test, transport: authTransport, storage: store)
         let api = PilotAPIClient(configuration: .test, auth: auth, transport: RecordingTransport([
             .response(403, "{\"error\":\"invite_required\"}"), .response(503, "{}"), .response(204, ""), .response(204, "")
-        ]))
+        ], feeds: .response(403, "{\"error\":\"invite_required\"}")))
         let model = PilotAccountModel(auth: auth, api: api)
         await model.restore()
         // First the API is down, then the sign-in record can't be removed.
@@ -330,8 +415,8 @@ final class PilotAccountTests: XCTestCase {
         let hook = DeletionHook()
         let auth = PilotAuthClient(configuration: .test, transport: hook, storage: store)
         let api = PilotAPIClient(configuration: .test, auth: auth, transport: RecordingTransport([
-            .ok(admittedUser), .ok(verifiedEngineeringFeed), .response(204, "")
-        ]))
+            .ok(admittedUser), .response(204, "")
+        ], feeds: .ok(verifiedEngineeringFeed)))
         let model = PilotAccountModel(auth: auth, api: api)
         await model.restore()
         let session = try XCTUnwrap(model.phase.session)
@@ -348,8 +433,8 @@ final class PilotAccountTests: XCTestCase {
         hook.deletionStatus = 503
         let auth = PilotAuthClient(configuration: .test, transport: hook, storage: store)
         let api = PilotAPIClient(configuration: .test, auth: auth, transport: RecordingTransport([
-            .ok(admittedUser), .ok(verifiedEngineeringFeed), .response(204, ""), .response(204, "")
-        ]))
+            .ok(admittedUser), .response(204, ""), .response(204, "")
+        ], feeds: .ok(verifiedEngineeringFeed)))
         let model = PilotAccountModel(auth: auth, api: api)
         await model.restore()
         let session = try XCTUnwrap(model.phase.session)
@@ -371,7 +456,7 @@ final class PilotAccountTests: XCTestCase {
         let auth = PilotAuthClient(configuration: .test, transport: hook, storage: store)
         let api = PilotAPIClient(configuration: .test, auth: auth, transport: RecordingTransport([
             .response(403, "{\"error\":\"invite_required\"}"), .response(204, "")
-        ]))
+        ], feeds: .response(403, "{\"error\":\"invite_required\"}")))
         let model = PilotAccountModel(auth: auth, api: api)
         await model.restore()
         hook.duringDeletion = { await model.signOut() }
@@ -402,8 +487,8 @@ final class PilotAccountTests: XCTestCase {
     func testAdminCreatesAnInviteThroughTheAdminRoute() async throws {
         let auth = PilotAuthClient(configuration: .test, transport: RecordingTransport([]),
             storage: MemoryCredentials(data: try JSONEncoder().encode(testSession())))
-        let transport = RecordingTransport([.ok(admittedUser), .ok(verifiedEngineeringFeed),
-            .response(201, "{\"code\":\"ABCD2345EFGH\",\"max_uses\":5,\"used_count\":0,\"expires_at\":null}")])
+        let transport = RecordingTransport([.ok(admittedUser),
+            .response(201, "{\"code\":\"ABCD2345EFGH\",\"max_uses\":5,\"used_count\":0,\"expires_at\":null}")], feeds: .ok(verifiedEngineeringFeed))
         let model = PilotAccountModel(auth: auth, api: PilotAPIClient(configuration: .test, auth: auth, transport: transport))
         await model.restore()
         let code = try await model.createInvite(people: 5)

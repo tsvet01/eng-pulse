@@ -1,4 +1,5 @@
 mod api_client;
+mod audio;
 mod eval;
 mod feedback;
 mod fetcher;
@@ -369,6 +370,7 @@ fn load_api_keys() -> Result<ApiKeys, String> {
 async fn run_smoke(
     http_client: &reqwest::Client,
     keys: &ApiKeys,
+    speech: Result<audio::Speech, String>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // The shadow model, if configured, is checked too so a bad SHADOW_MODEL id
     // fails the deploy gate instead of surfacing as a nightly warn.
@@ -434,6 +436,15 @@ async fn run_smoke(
                 error!(check = "pulse-api-feeds", error = %e, "Smoke check FAILED");
                 failures.push(format!("pulse-api-feeds: {}", e));
             }
+        }
+    }
+
+    let spoken = async { speech?.synthesize("OK.").await };
+    match spoken.await {
+        Ok(_) => info!(check = "speech", "Smoke check passed"),
+        Err(e) => {
+            error!(check = "speech", error = %e, "Smoke check FAILED");
+            failures.push(format!("speech: {}", e));
         }
     }
 
@@ -514,7 +525,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     })?;
     if run_mode == RunMode::Smoke {
         info!("Running in smoke-test mode (no GCS/notification side effects)");
-        return run_smoke(&http_client, &keys).await;
+        let speech = audio::Speech::connect().await;
+        return run_smoke(&http_client, &keys, speech).await;
     }
 
     // Initialize GCS Client
@@ -821,6 +833,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         prompt_version: Some(prompts::PROMPT_VERSION.to_string()),
         eval_score: None,
         format: Some("insight-brief-v3".to_string()),
+        audio: None,
     };
 
     // Shadow lane: same prompt, candidate model; never enters the manifest.
@@ -896,6 +909,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         apply_eval_scores(&verdict, std::slice::from_mut(&mut entry));
     }
 
+    // --- Audio: one file for all readers; a failure only warns ---
+    let speech = match audio::Speech::connect().await {
+        Ok(speech) => Some(speech),
+        Err(e) => {
+            warn!(error = %e, "No audio in this run");
+            None
+        }
+    };
+    if let Some(speech) = &speech {
+        entry.audio = audio::publish_within(
+            audio::TODAY_LIMIT,
+            speech,
+            &gcs_client,
+            &bucket_name,
+            &today,
+            &brief.value,
+        )
+        .await;
+    }
+
     // --- Dual-write: mirror the brief to pulse-api ---
     // GCS stays the source of truth while the API is being brought up, so a
     // failure here warns and the run continues.
@@ -907,6 +940,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             &title,
             entry.model.as_deref(),
             entry.eval_score,
+            entry.audio.clone(),
         ) {
             Ok(b) => match api.post_brief(&b).await {
                 Ok(()) => info!("Brief posted to pulse-api"),
@@ -922,21 +956,47 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // matters for backfill (--date), where a past day's entry would otherwise
     // be prepended ahead of newer ones. Stable sort preserves intra-date order.
     manifest.sort_by(|a, b| b.date.cmp(&a.date));
-    let manifest_json = serde_json::to_vec_pretty(&manifest)?;
-    gcs_client
-        .upload_object(
-            &UploadObjectRequest {
-                bucket: bucket_name.to_string(),
-                ..Default::default()
-            },
-            manifest_json,
-            &UploadType::Simple(Media::new("manifest.json".to_string())),
-        )
-        .await?;
-
+    upload_manifest(&gcs_client, &bucket_name, &manifest).await?;
     info!(date = %today, "Manifest updated successfully");
+
+    // The brief is public now; use some time to add audio that is still missing.
+    if let Some(speech) = &speech {
+        let added = audio::fill_missing(
+            speech,
+            &gcs_client,
+            &bucket_name,
+            &mut manifest,
+            Utc::now().date_naive(),
+            audio::FILL_LIMIT,
+        )
+        .await;
+        if added > 0 {
+            match upload_manifest(&gcs_client, &bucket_name, &manifest).await {
+                Ok(()) => info!(added, "Missing audio added to the manifest"),
+                Err(e) => warn!(error = %e, "Could not save added audio; the next run retries"),
+            }
+        }
+    }
+
     info!("SE Daily Agent completed successfully");
 
+    Ok(())
+}
+
+async fn upload_manifest(
+    gcs: &Client,
+    bucket: &str,
+    manifest: &[ManifestEntry],
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    gcs.upload_object(
+        &UploadObjectRequest {
+            bucket: bucket.to_string(),
+            ..Default::default()
+        },
+        serde_json::to_vec_pretty(manifest)?,
+        &UploadType::Simple(Media::new("manifest.json".to_string())),
+    )
+    .await?;
     Ok(())
 }
 
@@ -1447,6 +1507,7 @@ mod tests {
             prompt_version: prompt_version.map(String::from),
             eval_score: None,
             format: None,
+            audio: None,
         }
     }
 
@@ -1605,6 +1666,52 @@ mod tests {
             .await;
     }
 
+    /// Never the real one: these tests must not use the developer's Google login.
+    async fn speech_ok(server: &wiremock::MockServer) -> Result<audio::Speech, String> {
+        Ok(audio::tests::working_speech(server).await)
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn test_run_smoke_fails_when_speech_fails() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let mock_server = MockServer::start().await;
+        mount_openai_ok(&mock_server).await;
+        Mock::given(method("POST"))
+            .and(path("/messages"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(claude_smoke_body()))
+            .mount(&mock_server)
+            .await;
+        unsafe {
+            std::env::set_var("CLAUDE_BASE_URL", mock_server.uri());
+            std::env::set_var("OPENAI_BASE_URL", mock_server.uri());
+            std::env::remove_var("SHADOW_MODEL");
+        }
+
+        let no_login = Err("no Google credentials".to_string());
+        let without = run_smoke(&reqwest::Client::new(), &test_keys(), no_login).await;
+        let refused = audio::tests::refused_speech(&mock_server).await;
+        let refused = run_smoke(&reqwest::Client::new(), &test_keys(), Ok(refused)).await;
+
+        unsafe {
+            std::env::remove_var("CLAUDE_BASE_URL");
+            std::env::remove_var("OPENAI_BASE_URL");
+        }
+
+        let without = without.unwrap_err().to_string();
+        assert!(
+            without.ends_with("failed: speech: no Google credentials"),
+            "{without}"
+        );
+        let refused = refused.unwrap_err().to_string();
+        assert!(
+            refused.contains("failed: speech: speech service 403"),
+            "{refused}"
+        );
+    }
+
     #[tokio::test]
     #[serial]
     async fn test_run_smoke_fails_when_shadow_model_smoke_call_fails() {
@@ -1645,7 +1752,12 @@ mod tests {
             std::env::set_var("SHADOW_MODEL", "claude-bad-shadow");
         }
 
-        let result = run_smoke(&reqwest::Client::new(), &test_keys()).await;
+        let result = run_smoke(
+            &reqwest::Client::new(),
+            &test_keys(),
+            speech_ok(&mock_server).await,
+        )
+        .await;
 
         unsafe {
             std::env::remove_var("CLAUDE_BASE_URL");
@@ -1690,7 +1802,12 @@ mod tests {
             std::env::remove_var("SHADOW_MODEL");
         }
 
-        let result = run_smoke(&reqwest::Client::new(), &test_keys()).await;
+        let result = run_smoke(
+            &reqwest::Client::new(),
+            &test_keys(),
+            speech_ok(&mock_server).await,
+        )
+        .await;
 
         unsafe {
             std::env::remove_var("CLAUDE_BASE_URL");
@@ -1730,7 +1847,12 @@ mod tests {
         }
 
         // No Gemini key: the failing Gemini mock is never called.
-        let without = run_smoke(&reqwest::Client::new(), &test_keys()).await;
+        let without = run_smoke(
+            &reqwest::Client::new(),
+            &test_keys(),
+            speech_ok(&mock_server).await,
+        )
+        .await;
         // With a key: the gemini check runs and its failure fails the gate.
         let with = run_smoke(
             &reqwest::Client::new(),
@@ -1738,6 +1860,7 @@ mod tests {
                 gemini: Some("test-gemini-key".to_string()),
                 ..test_keys()
             },
+            speech_ok(&mock_server).await,
         )
         .await;
 
@@ -1773,7 +1896,12 @@ mod tests {
             std::env::set_var("SHADOW_MODEL", "claude-opus-5-6");
         }
 
-        let result = run_smoke(&reqwest::Client::new(), &test_keys()).await;
+        let result = run_smoke(
+            &reqwest::Client::new(),
+            &test_keys(),
+            speech_ok(&mock_server).await,
+        )
+        .await;
 
         unsafe {
             std::env::remove_var("CLAUDE_BASE_URL");
@@ -1793,6 +1921,7 @@ mod tests {
         use wiremock::{Mock, MockServer, ResponseTemplate};
 
         let server = MockServer::start().await;
+        let speech_server = MockServer::start().await;
         mount_openai_ok(&server).await;
         Mock::given(method("POST"))
             .and(path("/messages"))
@@ -1802,7 +1931,12 @@ mod tests {
         std::env::set_var("CLAUDE_BASE_URL", server.uri());
         std::env::set_var("OPENAI_BASE_URL", server.uri());
         std::env::remove_var("SHADOW_MODEL");
-        let result = run_smoke(&reqwest::Client::new(), &test_keys()).await;
+        let result = run_smoke(
+            &reqwest::Client::new(),
+            &test_keys(),
+            speech_ok(&speech_server).await,
+        )
+        .await;
         std::env::remove_var("CLAUDE_BASE_URL");
         std::env::remove_var("OPENAI_BASE_URL");
         std::env::remove_var("SHADOW_MODEL");

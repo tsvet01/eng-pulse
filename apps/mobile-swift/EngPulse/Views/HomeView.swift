@@ -28,14 +28,16 @@ struct HomeViewContent: View {
         .navigationDestination(for: Summary.self) { summary in
             DetailView(
                 summary: summary,
+                saved: summariesStore.savedContent(for: summary),
                 cacheService: summariesStore.cacheService,
                 feedback: summariesStore.pilotFeedback,
                 onShown: { summariesStore.markRead(summary) }
             )
+            .quickPage()
         }
         .navigationDestination(for: String.self) { value in
             if value == "settings" {
-                SettingsView()
+                SettingsView().quickPage()
             }
         }
         .toolbar {
@@ -51,7 +53,9 @@ struct HomeViewContent: View {
                     }
                     .accessibilityLabel(isSearching ? "Close search" : "Search")
                 }
-                NavigationLink(value: "settings") {
+                Button {
+                    if navigationPath.isEmpty { $navigationPath.open("settings") }
+                } label: {
                     Image(systemName: "gearshape")
                         .foregroundStyle(Color.onSurfaceVariant)
                         .barButtonArea()
@@ -98,11 +102,13 @@ struct HomeViewContent: View {
                     MessageView(title: "No results", message: "Nothing matches “\(query)”.")
                 }
                 ForEach(briefs) { brief in
-                    BriefRow(summary: brief, isUnread: unread.contains(brief.date))
+                    BriefRow(summary: brief, isUnread: unread.contains(brief.date)) {
+                        if navigationPath.isEmpty { $navigationPath.open(brief) } // A double tap opens it once.
+                    }
                 }
             }
             .padding(.horizontal, DesignTokens.pagePadding)
-            .padding(.top, 16)
+            .padding(.top, DesignTokens.pageTop - (status == nil && !briefs.isEmpty ? BriefRow.padding : 0))
             .padding(.bottom, 24)
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity)
@@ -150,14 +156,16 @@ struct HomeViewContent: View {
 
     private func openNowPlaying() {
         guard let summary = playingSummary else { return }
-        navigationPath.append(summary)
+        $navigationPath.open(summary)
     }
 }
 
 // MARK: - Row
 struct BriefRow: View {
+    static let padding: CGFloat = 12
     let summary: Summary
     let isUnread: Bool
+    let open: () -> Void
     @Environment(\.dynamicTypeSize) private var textSize
 
     /// Two lines keep the rows even. Larger text fits fewer words on a line, so it gets more lines.
@@ -167,7 +175,7 @@ struct BriefRow: View {
     }
 
     var body: some View {
-        NavigationLink(value: summary) {
+        Button(action: open) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: summary.title)
                     .textStyle(.body)
@@ -178,7 +186,7 @@ struct BriefRow: View {
                 Text(verbatim: BriefList.detail(summary))
                     .textStyle(.small)
             }
-            .padding(.vertical, 12)
+            .padding(.vertical, Self.padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }

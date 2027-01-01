@@ -2,7 +2,7 @@
 //! GCS. Enabled only when both `PULSE_API_URL` and `PIPELINE_SERVICE_TOKEN` are
 //! set, so an unconfigured run keeps its previous behavior.
 
-use pulse_core::{Brief, Feed};
+use pulse_core::{Brief, BriefAudio, Feed};
 use std::time::Duration;
 
 const API_TIMEOUT_SECS: u64 = 20;
@@ -104,6 +104,7 @@ pub fn brief_for_api(
     article_title: &str,
     model: Option<&str>,
     eval_score: Option<f64>,
+    audio: Option<BriefAudio>,
 ) -> Result<Brief, String> {
     let payload: serde_json::Value =
         serde_json::from_str(brief_json).map_err(|e| format!("brief json: {e}"))?;
@@ -117,6 +118,7 @@ pub fn brief_for_api(
         article_title: article_title.into(),
         model: model.map(String::from),
         eval_score,
+        audio,
     })
 }
 
@@ -155,6 +157,7 @@ mod tests {
             "T",
             Some("claude-opus-5-6"),
             Some(0.9),
+            None,
         )
         .unwrap();
         api.post_brief(&b).await.unwrap();
@@ -168,7 +171,7 @@ mod tests {
             .mount(&server)
             .await;
         let api = PulseApi::new(server.uri(), "tok".into());
-        let b = brief_for_api("2026-09-16", V3, "https://x", "T", None, None).unwrap();
+        let b = brief_for_api("2026-09-16", V3, "https://x", "T", None, None, None).unwrap();
         assert!(api.post_brief(&b).await.unwrap_err().contains("500"));
     }
 
@@ -246,17 +249,18 @@ mod tests {
                 &expected.article_title,
                 expected.model.as_deref(),
                 expected.eval_score,
+                expected.audio.clone(),
             )
             .unwrap();
             assert_eq!(actual, expected);
         }
         for payload in ["null", "[]", "{}", r#"{"deep_dive":42}"#] {
-            assert!(brief_for_api("2026-10-13", payload, "u", "t", None, None).is_err());
+            assert!(brief_for_api("2026-10-13", payload, "u", "t", None, None, None).is_err());
         }
     }
 
     #[test]
     fn invalid_payload_is_error() {
-        assert!(brief_for_api("2026-09-16", "{not json", "u", "t", None, None).is_err());
+        assert!(brief_for_api("2026-09-16", "{not json", "u", "t", None, None, None).is_err());
     }
 }

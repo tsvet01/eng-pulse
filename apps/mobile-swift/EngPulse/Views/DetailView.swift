@@ -97,12 +97,12 @@ struct DetailView: View {
     @State private var showInfo = false
     @State private var loadTask: Task<Void, Never>?
 
-    init(summary: Summary, cacheService: CacheService? = nil, feedback: PilotFeedbackModel? = nil,
+    init(summary: Summary, saved: PilotBriefContent? = nil, cacheService: CacheService? = nil, feedback: PilotFeedbackModel? = nil,
          onShown: @escaping () -> Void = {}) {
         self.summary = summary
         self.cacheService = cacheService
         self.feedback = feedback
-        _reader = StateObject(wrappedValue: ReaderModel(summary: summary, onShown: onShown) {
+        _reader = StateObject(wrappedValue: ReaderModel(summary: summary, saved: saved, onShown: onShown) {
             try await ArticleContentLoader.loadDocument($0, cacheService: cacheService ?? CacheService())
         })
     }
@@ -149,11 +149,12 @@ struct DetailView: View {
                 }
             }
             .padding(.horizontal, DesignTokens.pagePadding)
-            .padding(.top, 16)
+            .padding(.top, DesignTokens.pageTop)
             .padding(.bottom, 24)
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity)
         }
+        .readableHeader()
         .background(Color.surface)
         .scrollContentBackground(.hidden)
         .safeAreaInset(edge: .bottom) {
@@ -196,7 +197,7 @@ struct DetailView: View {
             List {
                 Section {
                     Text(verbatim: summary.title)
-                    LabeledContent("Source", value: summary.source)
+                    if let site = summary.originalHost { LabeledContent("Source", value: site) }
                     LabeledContent("Date", value: summary.date)
                     LabeledContent("Summarized by", value: summary.modelDisplayName)
                     LabeledContent("Format", value: "Insight Brief")
@@ -234,16 +235,18 @@ struct DetailView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            Text("\(summary.source) · \(summary.displayDate.formatted(.dateTime.day().month(.abbreviated)))")
+            Text(verbatim: BriefList.detail(summary))
                 .textStyle(.small)
                 .lineLimit(1)
+                .truncationMode(.head)
+                .frame(idealWidth: 1000, maxWidth: .infinity) // Fills the header, so the text keeps one middle.
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             ListenButton(summary: summary, content: fullContent)
             Menu {
                 Button("Info", systemImage: "info.circle") { showInfo = true }
                 if let url = summary.originalUrl.flatMap(URL.init(string:)) {
-                    ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+                    ShareLink(item: url) { Label("Share original", systemImage: "square.and.arrow.up") }
                     Button("Open original", systemImage: "arrow.up.right") { openURL(url) }
                 }
             } label: {

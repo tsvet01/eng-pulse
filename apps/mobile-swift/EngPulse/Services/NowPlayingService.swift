@@ -45,8 +45,10 @@ class NowPlayingService {
     }
 
     private var nowPlayingInfo = [String: Any]()
+    private var rate = 1.0
 
-    func setTrack(title: String, duration: TimeInterval) {
+    func setTrack(title: String, duration: TimeInterval, rate: Double = 1) {
+        self.rate = rate
         nowPlayingInfo[MPMediaItemPropertyTitle] = title
         nowPlayingInfo[MPMediaItemPropertyArtist] = "Eng Pulse"
         nowPlayingInfo[MPMediaItemPropertyPlaybackDuration] = duration
@@ -54,7 +56,7 @@ class NowPlayingService {
 
     func updateProgress(currentTime: TimeInterval, isPlaying: Bool) {
         nowPlayingInfo[MPNowPlayingInfoPropertyElapsedPlaybackTime] = currentTime
-        nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? 1.0 : 0.0
+        nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? rate : 0.0
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
     }
 

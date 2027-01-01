@@ -43,7 +43,7 @@ struct ContentView: View {
         guard !appState.summaries.isEmpty else { return }
         UserDefaults.standard.removeObject(forKey: "pendingArticleUrl")
         if let summary = appState.summaries.first(where: { $0.url == url }) {
-            navigationPath.append(summary)
+            $navigationPath.open(summary)
         }
     }
 }

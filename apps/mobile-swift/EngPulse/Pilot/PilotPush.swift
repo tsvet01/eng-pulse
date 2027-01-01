@@ -348,6 +348,7 @@ final class PilotPushPreferenceModel: ObservableObject {
     var onAccessFailure: ((PilotError) async -> Void)?
 
     private var feedID: UUID?
+    private var changes = 0
     private let api: PilotAPIClient
     private let session: PilotSession
 
@@ -364,17 +365,21 @@ final class PilotPushPreferenceModel: ObservableObject {
         errorMessage = nil
     }
 
+    /// Asks again quietly when the answer is already on screen. A change made meanwhile wins.
     func load() async {
         guard isActive, !isBusy else { return }
-        isBusy = true
+        let isFirst = notifyPush == nil
+        let before = changes
+        if isFirst { isBusy = true }
         errorMessage = nil
-        defer { isBusy = false }
+        defer { if isFirst { isBusy = false } }
         do {
             let feed = try await resolveFeedID()
             let value = try await api.pushPreference(feedID: feed, session: session)
-            guard isActive else { return }
+            guard isActive, before == changes else { return }
             notifyPush = value
         } catch {
+            guard before == changes else { return }
             await failed(error, fallback: "Couldn’t load your daily notification preference. Check your connection and try again.")
         }
     }
@@ -383,6 +388,7 @@ final class PilotPushPreferenceModel: ObservableObject {
         guard isActive, !isBusy, let current = notifyPush else { return }
         let needsRegistration = enabled && device.map { $0.status != .ready } == true
         guard current != enabled || needsRegistration else { return }
+        changes += 1
         isBusy = true
         errorMessage = nil
         defer { isBusy = false }
