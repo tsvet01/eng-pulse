@@ -1,4 +1,4 @@
-FROM rust:1.99-bookworm AS builder
+FROM rust:1.101-bookworm AS builder
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
 COPY libs/llm-client/Cargo.toml libs/llm-client/Cargo.toml
@@ -9,15 +9,15 @@ COPY apps/pulse-api/Cargo.toml apps/pulse-api/Cargo.toml
 RUN mkdir -p libs/llm-client/src libs/pulse-core/src apps/daily-agent/src apps/explorer-agent/src apps/pulse-api/src \
  && echo "pub fn dummy() {}" > libs/llm-client/src/lib.rs \
  && echo "pub fn dummy() {}" > libs/pulse-core/src/lib.rs \
- && echo "fn main() {}" > apps/daily-agent/src/main.rs \
- && echo "fn main() {}" > apps/explorer-agent/src/main.rs \
- && echo "fn main() {}" > apps/pulse-api/src/main.rs \
+ && echo 'fn main() { panic!("placeholder build") }' > apps/daily-agent/src/main.rs \
+ && echo 'fn main() { panic!("placeholder build") }' > apps/explorer-agent/src/main.rs \
+ && echo 'fn main() { panic!("placeholder build") }' > apps/pulse-api/src/main.rs \
  && cargo build --release -p se-daily-agent \
- && rm -rf libs/*/src apps/daily-agent/src \
-      target/release/.fingerprint/se-daily-agent-* target/release/.fingerprint/llm-client-* target/release/.fingerprint/pulse-core-*
+ && rm -rf libs/*/src apps/daily-agent/src
 COPY libs libs
 COPY apps/daily-agent apps/daily-agent
-RUN cargo build --release -p se-daily-agent
+# Newer than the placeholder build, so Cargo compiles the real code.
+RUN find libs apps/daily-agent -name '*.rs' -exec touch {} + && cargo build --release -p se-daily-agent
 
 FROM debian:bookworm-slim
 LABEL org.opencontainers.image.source="https://github.com/tsvet01/eng-pulse"
