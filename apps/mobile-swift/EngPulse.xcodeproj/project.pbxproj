@@ -43,6 +43,7 @@
 		QPG100001 /* QuickPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = QPG100002 /* QuickPage.swift */; };
 		DPR100001 /* DelayedProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = DPR100002 /* DelayedProgress.swift */; };
 		RDM100001 /* ReaderModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = RDM100002 /* ReaderModel.swift */; };
+		CMP100001 /* ComparisonModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CMP100002 /* ComparisonModel.swift */; };
 		BTX100001 /* BriefText.swift in Sources */ = {isa = PBXBuildFile; fileRef = BTX100002 /* BriefText.swift */; };
 		N1000001 /* NowPlayingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = N2000001 /* NowPlayingService.swift */; };
 		CP100001 /* CarPlaySceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = CP200001 /* CarPlaySceneDelegate.swift */; };
@@ -65,11 +66,13 @@
 		AC100009 /* PilotFeedReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC200009 /* PilotFeedReader.swift */; };
 		AC100010 /* PilotReaderIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC200010 /* PilotReaderIntegrationTests.swift */; };
 		AC100011 /* BriefAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC200011 /* BriefAudio.swift */; };
+		AC100012 /* BriefComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC200012 /* BriefComparison.swift */; };
 		PC100001 /* PlaybackChromeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PC200001 /* PlaybackChromeTests.swift */; };
 		F10001A1 /* TextStyleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10001A2 /* TextStyleTests.swift */; };
 		F1000111 /* BriefListTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000112 /* BriefListTests.swift */; };
 		RNT100001 /* ReaderNavigationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = RNT100002 /* ReaderNavigationTests.swift */; };
 		RMT100001 /* ReaderModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = RMT100002 /* ReaderModelTests.swift */; };
+		CMT100001 /* ComparisonModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CMT100002 /* ComparisonModelTests.swift */; };
 		BTT100001 /* BriefTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BTT100002 /* BriefTextTests.swift */; };
 		AD100001 /* AudioCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD200001 /* AudioCacheTests.swift */; };
 		AD100002 /* BriefAudioLoaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD200002 /* BriefAudioLoaderTests.swift */; };
@@ -133,6 +136,7 @@
 		QPG100002 /* QuickPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickPage.swift; sourceTree = "<group>"; };
 		DPR100002 /* DelayedProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DelayedProgress.swift; sourceTree = "<group>"; };
 		RDM100002 /* ReaderModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderModel.swift; sourceTree = "<group>"; };
+		CMP100002 /* ComparisonModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComparisonModel.swift; sourceTree = "<group>"; };
 		BTX100002 /* BriefText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BriefText.swift; sourceTree = "<group>"; };
 		N2000001 /* NowPlayingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingService.swift; sourceTree = "<group>"; };
 		CP200001 /* CarPlaySceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlaySceneDelegate.swift; sourceTree = "<group>"; };
@@ -154,12 +158,14 @@
 		AC200008 /* PilotKeychainTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotKeychainTests.swift; sourceTree = "<group>"; };
 		AC200009 /* PilotFeedReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pilot/PilotFeedReader.swift; sourceTree = "<group>"; };
 		AC200011 /* BriefAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pilot/BriefAudio.swift; sourceTree = "<group>"; };
+		AC200012 /* BriefComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pilot/BriefComparison.swift; sourceTree = "<group>"; };
 		AC200010 /* PilotReaderIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotReaderIntegrationTests.swift; sourceTree = "<group>"; };
 		PC200001 /* PlaybackChromeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackChromeTests.swift; sourceTree = "<group>"; };
 		F10001A2 /* TextStyleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextStyleTests.swift; sourceTree = "<group>"; };
 		F1000112 /* BriefListTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BriefListTests.swift; sourceTree = "<group>"; };
 		RNT100002 /* ReaderNavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderNavigationTests.swift; sourceTree = "<group>"; };
 		RMT100002 /* ReaderModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderModelTests.swift; sourceTree = "<group>"; };
+		CMT100002 /* ComparisonModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComparisonModelTests.swift; sourceTree = "<group>"; };
 		BTT100002 /* BriefTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BriefTextTests.swift; sourceTree = "<group>"; };
 		AD200001 /* AudioCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioCacheTests.swift; sourceTree = "<group>"; };
 		AD200002 /* BriefAudioLoaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BriefAudioLoaderTests.swift; sourceTree = "<group>"; };
@@ -217,6 +223,7 @@
 				FC200002 /* PilotPreferencesView.swift */,
 				AC200009 /* PilotFeedReader.swift */,
 				AC200011 /* BriefAudio.swift */,
+				AC200012 /* BriefComparison.swift */,
 				F1000092 /* PilotReadStore.swift */,
 				AC200003 /* PilotAPIClient.swift */,
 				AC200002 /* PilotAuthClient.swift */,
@@ -273,6 +280,7 @@
 				QPG100002 /* QuickPage.swift */,
 				DPR100002 /* DelayedProgress.swift */,
 				RDM100002 /* ReaderModel.swift */,
+				CMP100002 /* ComparisonModel.swift */,
 				BTX100002 /* BriefText.swift */,
 			);
 			path = Views;
@@ -321,6 +329,7 @@
 				F1000112 /* BriefListTests.swift */,
 				RNT100002 /* ReaderNavigationTests.swift */,
 				RMT100002 /* ReaderModelTests.swift */,
+				CMT100002 /* ComparisonModelTests.swift */,
 				BTT100002 /* BriefTextTests.swift */,
 				AD200001 /* AudioCacheTests.swift */,
 				AD200002 /* BriefAudioLoaderTests.swift */,
@@ -447,6 +456,7 @@
 				FC100002 /* PilotPreferencesView.swift in Sources */,
 				AC100009 /* PilotFeedReader.swift in Sources */,
 				AC100011 /* BriefAudio.swift in Sources */,
+				AC100012 /* BriefComparison.swift in Sources */,
 				F1000091 /* PilotReadStore.swift in Sources */,
 				AC100003 /* PilotAPIClient.swift in Sources */,
 				AC100002 /* PilotAuthClient.swift in Sources */,
@@ -479,6 +489,7 @@
 				QPG100001 /* QuickPage.swift in Sources */,
 				DPR100001 /* DelayedProgress.swift in Sources */,
 				RDM100001 /* ReaderModel.swift in Sources */,
+				CMP100001 /* ComparisonModel.swift in Sources */,
 				BTX100001 /* BriefText.swift in Sources */,
 				CP100001 /* CarPlaySceneDelegate.swift in Sources */,
 				CP100002 /* CarPlayContentManager.swift in Sources */,
@@ -505,6 +516,7 @@
 				F1000111 /* BriefListTests.swift in Sources */,
 				RNT100001 /* ReaderNavigationTests.swift in Sources */,
 				RMT100001 /* ReaderModelTests.swift in Sources */,
+				CMT100001 /* ComparisonModelTests.swift in Sources */,
 				BTT100001 /* BriefTextTests.swift in Sources */,
 				AD100001 /* AudioCacheTests.swift in Sources */,
 				AD100002 /* BriefAudioLoaderTests.swift in Sources */,

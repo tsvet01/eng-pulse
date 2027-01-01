@@ -453,13 +453,15 @@ final class PilotReaderIntegrationTests: XCTestCase {
 
     // MARK: - Header
 
+    @MainActor
+    private func scroller(_ view: UIView) -> UIScrollView? {
+        if let found = view as? UIScrollView, found.bounds.height > 400 { return found }
+        return view.subviews.lazy.compactMap { self.scroller($0) }.first
+    }
+
     /// Shows a page in a window and returns it with its scroll view.
     @MainActor
     private func page(_ view: some View, in context: PilotReaderContext) async throws -> (UIWindow, UIScrollView) {
-        func scroller(_ view: UIView) -> UIScrollView? {
-            if let found = view as? UIScrollView, found.bounds.height > 400 { return found }
-            return view.subviews.lazy.compactMap { scroller($0) }.first
-        }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView: NavigationStack { view.background(Color.surface) }
@@ -540,6 +542,75 @@ final class PilotReaderIntegrationTests: XCTestCase {
             XCTAssertEqual(textLines(in: window).contains { header.contains($0) }, name == "list", name)
         }
         context.invalidate()
+    }
+
+    @MainActor
+    func testTheShadowVersionReplacesTheTextAndStartsAtTheTop() async throws {
+        let (context, _) = try await headerPages()
+        let brief = try XCTUnwrap(context.appState.summaries.first)
+        let deep = String(repeating: "A long shadow. ", count: 400)
+        let versions = ComparisonModel(date: brief.date) {
+            try await BriefComparison.load(date: brief.date, transport: ShadowTransport(shadow: #"{"key_idea":"Shadow.","deep_dive":"\#(deep)"}"#))
+        }
+        let (window, published) = try await page(DetailView(summary: brief, saved: context.appState.savedContent(for: brief),
+            isAdmin: true, versions: versions), in: context)
+        let before = published.contentSize.height
+        published.setContentOffset(CGPoint(x: 0, y: 120), animated: false)
+        versions.show(.shadow)
+        try await wait("The shadow version is on screen") { (self.scroller(window)?.contentSize.height ?? 0) > before + 1000 }
+        let shadow = try XCTUnwrap(scroller(window))
+        XCTAssertEqual(shadow.contentOffset.y, -shadow.adjustedContentInset.top, accuracy: 1)
+        context.invalidate()
+    }
+
+    // MARK: - Settings
+
+    /// A signed-in account with its reader open.
+    @MainActor
+    private func services(isAdmin: Bool) async throws -> (AppServices, PilotAccountModel, PilotUser) {
+        let identity = PilotIdentity(id: UUID(), email: "pilot@example.com")
+        let credentials = PilotCredentials(accessToken: "test", refreshToken: "test", expiresAt: 4102444800, identity: identity)
+        let config = PilotConfiguration(supabaseURL: URL(string: "https://auth.invalid")!, publishableKey: "public-test",
+            apiURL: URL(string: "https://api.invalid/v1")!)
+        let auth = PilotAuthClient(configuration: config, transport: OfflineTransport(),
+            storage: ReaderTestCredentials(data: try JSONEncoder().encode(credentials)))
+        let api = PilotAPIClient(configuration: config, auth: auth, transport: UserTransport(isAdmin: isAdmin))
+        let model = PilotAccountModel(auth: auth, api: api)
+        let services = AppServices(account: model, api: api, cacheRoot: try root())
+        await model.restore()
+        try await wait("The reader opens") { services.pilotReader != nil }
+        guard case .admitted(_, let user) = model.phase else { throw PilotError.invalidResponse }
+        return (services, model, user)
+    }
+
+    @MainActor
+    func testEverySettingsPageStartsRightBelowTheHeader() async throws {
+        let (services, model, user) = try await services(isAdmin: true)
+        let context = try XCTUnwrap(services.pilotReader)
+        for (name, view) in [("settings", AnyView(SettingsView(services: services))),
+            ("account", AnyView(PilotAccountPage(model: model, user: user))),
+            ("invitations", AnyView(PilotInvitePage(model: model))), ("testing", AnyView(PilotTestingPage()))] {
+            let (window, scroll) = try await page(view, in: context)
+            let header = Int(scroll.adjustedContentInset.top)
+            let first = try XCTUnwrap(textLines(in: window).first, name)
+            XCTAssertGreaterThanOrEqual(first, header, name)
+            XCTAssertLessThanOrEqual(first, header + 12, name)
+        }
+        await model.signOut()
+    }
+
+    @MainActor
+    func testOnlyAdminsSeeTheAdminRows() async throws {
+        var heights: [CGFloat] = []
+        for isAdmin in [false, true] {
+            let (services, model, _) = try await services(isAdmin: isAdmin)
+            let reader = try XCTUnwrap(services.pilotReader)
+            XCTAssertEqual(reader.appState.isAdmin, isAdmin, "Articles offer the shadow version to admins only")
+            let (_, scroll) = try await page(SettingsView(services: services), in: reader)
+            heights.append(scroll.contentSize.height)
+            await model.signOut()
+        }
+        XCTAssertGreaterThanOrEqual(heights[1] - heights[0], 88, "Two more rows for an admin")
     }
 
     @MainActor
@@ -728,12 +799,20 @@ private struct OfflineTransport: PilotTransport {
     func send(_ request: URLRequest) async throws -> (Data, Int) { throw URLError(.notConnectedToInternet) }
 }
 
+private struct ShadowTransport: PilotTransport {
+    let shadow: String
+    func send(_ request: URLRequest) async throws -> (Data, Int) {
+        request.url!.path.contains("v3-shadow") ? (Data(shadow.utf8), 200) : (Data(), 404)
+    }
+}
+
 private struct UserTransport: PilotTransport {
+    var isAdmin = false
     func send(_ request: URLRequest) async throws -> (Data, Int) {
         if request.url?.lastPathComponent == "feeds" {
             return (Data(#"[{"id":"33333333-3333-3333-3333-333333333333","slug":"engineering","is_active":true,"member":true}]"#.utf8), 200)
         }
-        return (Data(#"{"id":"11111111-1111-1111-1111-111111111111","email":"pilot@example.com","is_admin":false}"#.utf8), 200)
+        return (Data(#"{"id":"11111111-1111-1111-1111-111111111111","email":"pilot@example.com","is_admin":\#(isAdmin)}"#.utf8), 200)
     }
 }
 

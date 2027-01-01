@@ -17,56 +17,49 @@ struct PilotDeleteAccountButton: View {
     }
 }
 
-struct PilotAccountSettings: View {
+struct PilotAccountPage: View {
     @ObservedObject var model: PilotAccountModel
     let user: PilotUser
 
     var body: some View {
-        SettingsSection(title: "Account") {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(user.email).textStyle(.body)
-                Button("Sign out") { Task { await model.signOut() } }
+        SettingsPage(title: "Account") {
+            SettingsSection(title: "Signed in as") {
+                Text(user.email).textStyle(.body).settingsRow()
+                Button { Task { await model.signOut() } } label: { Text("Sign out").settingsRow() }
                     .disabled(model.isDeleting)
-                    .frame(minHeight: 44)
                     .accessibilityIdentifier("pilot.signOut")
-                Link("Privacy policy", destination: PilotConfiguration.privacyPolicy)
-                    .frame(minHeight: 44)
-                PilotDeleteAccountButton(model: model).frame(minHeight: 44)
             }
+            PilotDeleteAccountButton(model: model).frame(minHeight: 44)
             if let message = model.errorMessage {
                 Text(message).textStyle(.small, .tertiaryAccent)
                     .accessibilityIdentifier("pilot.error")
             }
         }
-        if user.isAdmin {
-            PilotInviteSettings(model: model)
-            PilotTestingSettings()
-        }
     }
 }
 
-/// Only admins see this.
-private struct PilotTestingSettings: View {
+/// Only admins can open this.
+struct PilotTestingPage: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var ttsService: TTSService
 
     var body: some View {
-        SettingsSection(title: "Testing") {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Voice in use").textStyle(.body)
-                Text(ttsService.voiceInUse?.rawValue ?? "Nothing is playing").textStyle(.small)
+        SettingsPage(title: "Testing") {
+            SettingsSection(title: "Voice in use") {
+                Text(ttsService.voiceInUse?.rawValue ?? "Nothing is playing").textStyle(.body).settingsRow()
+                    .accessibilityIdentifier("testing.voice")
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("testing.voice")
-            Button("Mark all as unread") { appState.markAllUnread() }
-                .disabled(!appState.hasReadMarks)
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("testing.markAllUnread")
+            SettingsSection(title: "Read marks") {
+                Button { appState.markAllUnread() } label: { Text("Mark all as unread").settingsRow() }
+                    .disabled(!appState.hasReadMarks)
+                    .accessibilityIdentifier("testing.markAllUnread")
+            }
         }
     }
 }
 
-private struct PilotInviteSettings: View {
+/// Only admins can open this.
+struct PilotInvitePage: View {
     let model: PilotAccountModel
     @State private var people = 1
     @State private var code: String?
@@ -74,7 +67,7 @@ private struct PilotInviteSettings: View {
     @State private var isCreating = false
 
     var body: some View {
-        SettingsSection(title: "Invitations") {
+        SettingsPage(title: "Invitations") {
             Text("Create a code for people to enter after they sign in. It expires in 90 days.")
                 .textStyle(.small)
             Picker("Number of people", selection: $people) {
@@ -82,9 +75,8 @@ private struct PilotInviteSettings: View {
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("pilot.invite.people")
-            Button(isCreating ? "Creating…" : "Create code") { Task { await create() } }
+            Button { Task { await create() } } label: { Text(isCreating ? "Creating…" : "Create code").settingsRow() }
                 .disabled(isCreating)
-                .frame(minHeight: 44)
                 .accessibilityIdentifier("pilot.invite.create")
             if let code {
                 HStack {

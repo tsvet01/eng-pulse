@@ -2,31 +2,9 @@ import SwiftUI
 
 struct PilotPreferencesSettingsLink: View {
     @ObservedObject var model: PilotPreferencesModel
-    @State private var isOpen = false
 
     var body: some View {
-        Button {
-            withoutSlide { isOpen = true }
-        } label: {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Your interests")
-                        .textStyle(.body)
-                    Text(summary)
-                        .textStyle(.small)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .textStyle(.small)
-                    .accessibilityHidden(true)
-            }
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("preferences.open")
-        .navigationDestination(isPresented: $isOpen) { PilotPreferencesView(model: model).quickPage() }
+        PageLink(title: "Your interests", detail: summary, id: "preferences.open") { PilotPreferencesView(model: model) }
     }
 
     private var summary: String {

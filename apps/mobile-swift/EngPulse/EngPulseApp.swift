@@ -138,6 +138,7 @@ class AppState: ObservableObject {
     private let apiService = APIService()
     let cacheService: CacheService
     let pilotFeedback: PilotFeedbackModel?
+    let isAdmin: Bool
     private var activeLoad: Task<Void, Never>?
     private(set) var download: Task<Void, Never>?
     private let pilotReader: PilotFeedReader?
@@ -147,12 +148,13 @@ class AppState: ObservableObject {
     private var didLoadPilotCache = false
 
     init(cacheService: CacheService = CacheService(), pilotReader: PilotFeedReader? = nil,
-         pilotFeedback: PilotFeedbackModel? = nil, readStore: PilotReadStore? = nil, scope: String? = nil) {
+         pilotFeedback: PilotFeedbackModel? = nil, readStore: PilotReadStore? = nil, scope: String? = nil, isAdmin: Bool = false) {
         self.cacheService = cacheService
         self.pilotReader = pilotReader
         self.pilotFeedback = pilotFeedback
         self.readStore = readStore
         self.scope = scope
+        self.isAdmin = isAdmin
         readDates = readStore?.load() ?? []
         isLoading = pilotReader != nil
     }

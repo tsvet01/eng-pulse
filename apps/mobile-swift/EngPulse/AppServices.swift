@@ -120,7 +120,7 @@ final class PilotReaderContext {
         }
         appState = AppState(cacheService: cache, pilotReader: reader, pilotFeedback: feedback,
             readStore: PilotReadStore(root: feedbackRoot, identity: session.identity.id, user: user.id),
-            scope: "\(session.identity.id)/\(user.id)")
+            scope: "\(session.identity.id)/\(user.id)", isAdmin: user.isAdmin)
         ttsService = TTSService(cacheService: cache)
     }
 
