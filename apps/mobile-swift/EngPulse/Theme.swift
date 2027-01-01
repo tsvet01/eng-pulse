@@ -25,15 +25,15 @@ extension Color {
     }
 }
 
-// MARK: - Dark palette ("Digital Curator" design system)
+// MARK: - Dark palette (charcoal)
 extension Color {
     enum Dark {
-        static let surface = Color(hex: 0x0B1326)
-        static let surfaceContainer = Color(hex: 0x171F33)
-        static let onPrimary = Color(hex: 0x0B1326)
-        static let onSurface = Color(hex: 0xDAE2FD)
-        static let onSurfaceVariant = Color(hex: 0x8B92A8)
-        static let outlineVariant = Color(hex: 0x2D3548)
+        static let surface = Color(hex: 0x18191B) // LaunchBackground has the same colour.
+        static let surfaceContainer = Color(hex: 0x26272A)
+        static let onPrimary = Color(hex: 0x18191B)
+        static let onSurface = Color(hex: 0xE4E5E7)
+        static let onSurfaceVariant = Color(hex: 0x9A9CA1)
+        static let outlineVariant = Color(hex: 0x37393D)
         static let tertiary = Color(hex: 0xFFB783)
     }
 }
