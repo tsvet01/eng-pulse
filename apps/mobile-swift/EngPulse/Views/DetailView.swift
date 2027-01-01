@@ -90,24 +90,30 @@ struct DetailView: View {
     let summary: Summary
     let cacheService: CacheService?
     let feedback: PilotFeedbackModel?
+    let isAdmin: Bool
 
     @EnvironmentObject private var ttsService: TTSService
     @Environment(\.openURL) private var openURL
     @StateObject private var reader: ReaderModel
+    @StateObject private var versions: ComparisonModel
     @State private var showInfo = false
     @State private var loadTask: Task<Void, Never>?
 
     init(summary: Summary, saved: PilotBriefContent? = nil, cacheService: CacheService? = nil, feedback: PilotFeedbackModel? = nil,
-         onShown: @escaping () -> Void = {}) {
+         isAdmin: Bool = false, versions: ComparisonModel? = nil, onShown: @escaping () -> Void = {}) {
         self.summary = summary
         self.cacheService = cacheService
         self.feedback = feedback
+        self.isAdmin = isAdmin
+        _versions = StateObject(wrappedValue: versions ?? ComparisonModel(date: summary.date))
         _reader = StateObject(wrappedValue: ReaderModel(summary: summary, saved: saved, onShown: onShown) {
             try await ArticleContentLoader.loadDocument($0, cacheService: cacheService ?? CacheService())
         })
     }
 
-    private var fullContent: String? { reader.content }
+    private var showsShadow: Bool { versions.version == .shadow }
+    /// Audio and ratings belong to the published version.
+    private var fullContent: String? { showsShadow ? nil : reader.content }
 
     private var playbackChrome: PlaybackChrome? {
         PlaybackChrome.forArticle(
@@ -123,30 +129,8 @@ struct DetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DesignTokens.sectionSpacing) {
-                switch reader.phase {
-                case .loading:
-                    DelayedProgress(text: "Loading…")
-                case .shown:
-                    if let brief = reader.brief { InsightBriefView(brief: brief, title: summary.title) }
-                case .unreadable:
-                    Text(verbatim: summary.title).briefHeadline()
-                    MessageView(title: "Unable to parse this brief")
-                case .failed(let message):
-                    Text(verbatim: summary.title).briefHeadline()
-                    MessageView(title: "Unable to load summary", message: message) {
-                        loadTask?.cancel()
-                        loadTask = Task { await reader.load() }
-                    }
-                }
-
-                if reader.phase != .loading {
-                    if let feedback, let context = reader.feedbackContext {
-                        PilotFeedbackView(model: feedback, context: context)
-                    }
-                    if PilotBuild.allowsLegacyServices, fullContent != nil {
-                        FeedbackWidget(summaryUrl: summary.url, promptVersion: summary.promptVersion)
-                    }
-                }
+                if let title = versions.title { Text(title).textStyle(.small) }
+                if showsShadow { shadowVersion } else { publishedVersion }
             }
             .padding(.horizontal, DesignTokens.pagePadding)
             .padding(.top, DesignTokens.pageTop)
@@ -154,6 +138,7 @@ struct DetailView: View {
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity)
         }
+        .id(versions.version) // Each version starts at the top.
         .readableHeader()
         .background(Color.surface)
         .scrollContentBackground(.hidden)
@@ -184,6 +169,7 @@ struct DetailView: View {
             loadTask = Task { await reader.load() }
             await loadTask?.value
         }
+        .onChange(of: versions.version) { Task { await versions.load() } }
         .onDisappear {
             loadTask?.cancel()
             loadTask = nil
@@ -191,6 +177,71 @@ struct DetailView: View {
     }
 
     // MARK: - Sections
+
+    @ViewBuilder
+    private var publishedVersion: some View {
+        switch reader.phase {
+        case .loading:
+            DelayedProgress(text: "Loading…")
+        case .shown:
+            if let brief = reader.brief { InsightBriefView(brief: brief, title: summary.title) }
+        case .unreadable:
+            Text(verbatim: summary.title).briefHeadline()
+            MessageView(title: "Unable to parse this brief")
+        case .failed(let message):
+            Text(verbatim: summary.title).briefHeadline()
+            MessageView(title: "Unable to load summary", message: message) {
+                loadTask?.cancel()
+                loadTask = Task { await reader.load() }
+            }
+        }
+
+        if reader.phase != .loading {
+            if let feedback, let context = reader.feedbackContext {
+                PilotFeedbackView(model: feedback, context: context)
+            }
+            if PilotBuild.allowsLegacyServices, fullContent != nil {
+                FeedbackWidget(summaryUrl: summary.url, promptVersion: summary.promptVersion)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var shadowVersion: some View {
+        switch versions.phase {
+        case .idle, .loading:
+            DelayedProgress(text: "Loading…")
+        case .loaded(let comparison):
+            if let brief = versions.shadowBrief {
+                InsightBriefView(brief: brief, title: summary.title)
+            } else {
+                MessageView(title: comparison.shadow == nil ? "No shadow version for this day" : "Unable to parse this brief")
+            }
+        case .failed:
+            MessageView(title: "Unable to load the shadow version", message: "Check your connection.") {
+                Task { await versions.load() }
+            }
+        }
+    }
+
+    private var judgeNotes: some View {
+        Section("Judge") {
+            if let comparison = versions.comparison {
+                let notes = [BriefComparison.Version.published, .shadow].filter { comparison.verdict(for: $0) != nil }
+                if notes.isEmpty { Text("No notes for this day") }
+                ForEach(notes, id: \.self) { version in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(comparison.title(for: version)).textStyle(.small)
+                        Text(verbatim: comparison.verdict(for: version)?.reasoning ?? "").textStyle(.body)
+                    }
+                }
+            } else if versions.phase == .failed {
+                Text("Couldn’t load the judge’s notes")
+            } else {
+                ProgressView()
+            }
+        }
+    }
 
     private var infoSheet: some View {
         NavigationStack {
@@ -218,7 +269,9 @@ struct DetailView: View {
                         }
                     }
                 }
+                if isAdmin { judgeNotes }
             }
+            .task { if isAdmin { await versions.load() } }
             .navigationTitle("Info")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -248,6 +301,13 @@ struct DetailView: View {
                 if let url = summary.originalUrl.flatMap(URL.init(string:)) {
                     ShareLink(item: url) { Label("Share original", systemImage: "square.and.arrow.up") }
                     Button("Open original", systemImage: "arrow.up.right") { openURL(url) }
+                }
+                if isAdmin {
+                    Picker("Version", selection: Binding(get: { versions.version }, set: { versions.show($0) })) {
+                        Text("Published version").tag(BriefComparison.Version.published)
+                        Text("Shadow version").tag(BriefComparison.Version.shadow)
+                    }
+                    .pickerStyle(.inline)
                 }
             } label: {
                 Image(systemName: "ellipsis")

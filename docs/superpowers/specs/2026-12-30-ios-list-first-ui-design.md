@@ -47,6 +47,7 @@ One set of styles on every screen, named in `Theme.swift`. Anton asked on 1 Janu
 - Every page has the standard iOS header, and the page scrolls underneath it. Text starts right below it, on the same line on every page. Where the header has text of its own, the page fades out behind it.
 - One font, the iPhone's own. Sizes follow the text size set on the iPhone.
 - Settings and "Your interests" follow the reader: a small grey label, then plain rows. No cards or icon tiles.
+- Settings fits on one screen: Account, Briefs (interests, alerts, speech rate), Storage, Admin, About. Account opens a page with "Sign out" and "Delete account". Only admins see Admin, which opens Invitations and Testing. Reordering one long page was considered: it stays long for admins and keeps "Delete account" among everyday settings.
 - Technical depth is chosen like a rating: the chosen word is bold and coloured.
 - One message layout for errors and empty screens, one filled button, one corner radius.
 - `TextStyleTests` fails when a screen sets its own font, weight or colour.
@@ -73,6 +74,7 @@ One set of styles on every screen, named in `Theme.swift`. Anton asked on 1 Janu
 ## Reader
 
 - Top bar: back · "openwall.com · 30 Dec", the same words as in the list · headphones · ••• (Info, Share, Open original).
+- Admins can switch between the published and the shadow version under •••, and read the judge's notes in Info. The files are public and fetched straight from storage, so the API is not involved. Ratings and audio belong to the published version only.
 - Order: "Key idea" (large), "Why it matters", "What to change", "Deep dive". Each has a small label, which is its VoiceOver heading.
 - Each section has a small grey heading on its own line, also a VoiceOver heading. An empty section has no heading. No boxes, icons, coloured labels or capitals.
 - Tried on Anton's phone on 31 December and dropped: run-in bold leads (they look the same as the deep dive's own bold phrases) and a soft box around "What to change".

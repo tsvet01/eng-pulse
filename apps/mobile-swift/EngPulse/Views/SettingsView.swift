@@ -1,12 +1,33 @@
 import SwiftUI
 
-/// A small label with plain controls under it, like the sections of a brief.
+/// A page of Settings: the standard header over one scrolling column.
+struct SettingsPage<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DesignTokens.sectionSpacing, content: content)
+                .padding(.horizontal, DesignTokens.pagePadding)
+                .padding(.top, DesignTokens.pageTop)
+                .padding(.bottom, 24)
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
+        }
+        .readableHeader()
+        .background(Color.surface)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// A small label with plain rows under it, like the sections of a brief.
 struct SettingsSection<Content: View>: View {
     let title: String
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
             Text(title)
                 .textStyle(.small)
                 .accessibilityAddTraits(.isHeader)
@@ -16,10 +37,50 @@ struct SettingsSection<Content: View>: View {
     }
 }
 
+extension View {
+    /// The same space around every row, with one line or two.
+    func settingsRow() -> some View {
+        padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+    }
+}
+
+/// A row that opens another page at once.
+struct PageLink<Page: View>: View {
+    let title: String
+    var detail: String?
+    let id: String
+    @ViewBuilder let page: () -> Page
+    @State private var isOpen = false
+
+    var body: some View {
+        Button {
+            withoutSlide { isOpen = true }
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).textStyle(.body)
+                    if let detail { Text(detail).textStyle(.small) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .textStyle(.small)
+                    .accessibilityHidden(true)
+            }
+            .settingsRow()
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
+        .navigationDestination(isPresented: $isOpen) { page().quickPage() }
+    }
+}
+
 struct SettingsView: View {
+    var services = AppServices.shared
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject var appState: AppState
-    @EnvironmentObject var ttsService: TTSService
     @Environment(\.openURL) private var openURL
     @AppStorage("ttsSpeechRate") private var speechRate: Double = 0.55
 
@@ -28,102 +89,71 @@ struct SettingsView: View {
     @State private var cacheSize: String = "—"
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: DesignTokens.sectionSpacing) {
-
-                // Listening
-                SettingsSection(title: "Listening") {
-                    VStack(alignment: .leading, spacing: 4) {
-                        adaptiveRow {
-                            Text("Speech rate").textStyle(.body)
-                            if !dynamicTypeSize.isAccessibilitySize { Spacer() }
-                            Text(rateLabel).textStyle(.body, .onSurfaceVariant)
-                        }
-                        Slider(value: $speechRate, in: 0.25...0.75, step: 0.05)
-                            .tint(.accentColor)
-                            .accessibilityLabel("Speech rate")
-                            .accessibilityValue(rateLabel)
+        SettingsPage(title: "Settings") {
+            if let account {
+                SettingsSection(title: "Account") {
+                    PageLink(title: account.user.email, id: "settings.account") {
+                        PilotAccountPage(model: account.model, user: account.user)
                     }
                 }
+            }
 
-                if PilotBuild.allowsLegacyServices {
+            SettingsSection(title: "Briefs") {
+                if let context = services.pilotReader {
+                    PilotPreferencesSettingsLink(model: context.preferences).id(context.id)
+                }
+                if let account, account.user.canUsePush, let push = account.model.push {
+                    PilotPushSettings(model: push, preference: services.pilotReader?.pushPreference)
+                }
+                valueRow("Speech rate", rateLabel)
+                Slider(value: $speechRate, in: 0.25...0.75, step: 0.05)
+                    .tint(.accentColor)
+                    .accessibilityLabel("Speech rate")
+                    .accessibilityValue(rateLabel)
+            }
+
+            if PilotBuild.allowsLegacyServices {
                 // Notification delivery is controlled by iOS; the former local
                 // toggle and delivery-time value did not update a subscription.
                 SettingsSection(title: "Notifications") {
-                    Text("Manage alerts, sounds, and badges in iOS Settings.")
-                        .textStyle(.small)
                     Button {
-                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
-                            openURL(url)
-                        }
+                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
                     } label: {
-                        Label("Open notification settings", systemImage: "arrow.up.right.square")
-                            .frame(minHeight: 44)
+                        Text("Open notification settings").settingsRow()
                     }
                 }
-
-                // Archive
                 SettingsSection(title: "Archive") {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Your feedback").textStyle(.body)
-                            Text("\(readCount) articles rated")
-                                .textStyle(.small)
-                        }
-                        Spacer()
-                    }
-                }
-
-                } else if let model = AppServices.shared.pilotAccountModel,
-                          case .admitted(_, let user) = model.phase {
-                    if user.canUsePush, let push = model.push {
-                        PilotPushSettings(model: push, preference: AppServices.shared.pilotReader?.pushPreference)
-                    }
-                    PilotAccountSettings(model: model, user: user)
-                }
-
-                if let context = AppServices.shared.pilotReader {
-                    PilotPreferencesSettingsLink(model: context.preferences).id(context.id)
-                }
-
-                // Infrastructure
-                SettingsSection(title: "Storage") {
-                    adaptiveRow {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Saved articles").textStyle(.body)
-                            Text(cacheSize)
-                                .textStyle(.small)
-                        }
-                        if !dynamicTypeSize.isAccessibilitySize { Spacer() }
-                        Button("Clear cache") { showClearCacheAlert = true }
-                            .frame(minHeight: 44)
-                    }
-                }
-
-                // About
-                SettingsSection(title: "About") {
-                    VStack(spacing: 8) {
-                        PulseMark(size: 56)
-                        Text("Eng Pulse")
-                            .textStyle(.heading)
-                        Text("Version \(appVersion) · Build \(appBuild)")
-                            .textStyle(.small)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
+                    valueRow("Your feedback", "\(readCount) articles rated")
                 }
             }
-            .padding(.horizontal, DesignTokens.pagePadding)
-            .padding(.top, DesignTokens.pageTop)
-            .padding(.bottom, 24)
-            .frame(maxWidth: 720)
-            .frame(maxWidth: .infinity)
+
+            SettingsSection(title: "Storage") {
+                adaptiveRow {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Saved articles").textStyle(.body)
+                        Text(cacheSize).textStyle(.small)
+                    }
+                    if !dynamicTypeSize.isAccessibilitySize { Spacer() }
+                    Button("Clear cache") { showClearCacheAlert = true }
+                        .frame(minHeight: 44)
+                }
+                .settingsRow()
+            }
+
+            if let account, account.user.isAdmin {
+                SettingsSection(title: "Admin") {
+                    PageLink(title: "Invitations", id: "settings.invitations") { PilotInvitePage(model: account.model) }
+                    PageLink(title: "Testing", id: "settings.testing") { PilotTestingPage() }
+                }
+            }
+
+            SettingsSection(title: "About") {
+                if account != nil {
+                    Link(destination: PilotConfiguration.privacyPolicy) { Text("Privacy policy").settingsRow() }
+                }
+                valueRow("Version", "\(appVersion) (\(appBuild))")
+            }
         }
-        .readableHeader()
-        .background(Color.surface)
-        .scrollContentBackground(.hidden)
-        .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.inline)
         .task {
             if PilotBuild.allowsLegacyServices { loadReadCount() }
             await loadCacheSize()
@@ -136,6 +166,21 @@ struct SettingsView: View {
         } message: {
             Text("This will remove all downloaded articles. You'll need internet to read them again.")
         }
+    }
+
+    private var account: (model: PilotAccountModel, user: PilotUser)? {
+        guard let model = services.pilotAccountModel, case .admitted(_, let user) = model.phase else { return nil }
+        return (model, user)
+    }
+
+    private func valueRow(_ title: String, _ value: String) -> some View {
+        adaptiveRow {
+            Text(title).textStyle(.body)
+            if !dynamicTypeSize.isAccessibilitySize { Spacer() }
+            Text(value).textStyle(.body, .onSurfaceVariant)
+        }
+        .settingsRow()
+        .accessibilityElement(children: .combine)
     }
 
     private var adaptiveRow: AnyLayout {
@@ -195,13 +240,17 @@ private struct PilotPushPreferenceControl: View {
                 .tint(.accentColor)
                 .disabled(model.isBusy || !model.isActive || device.status == .unavailable || device.status == .disconnecting)
                 .accessibilityIdentifier("pilot.push.preference")
+                .frame(minHeight: 44)
 
-                Text("Turning on sets up alerts on this iPhone. Turning off pauses daily alerts across your registered devices.")
-                    .textStyle(.small)
+                if enabled && device.status == .ready {
+                    Text("Turning this off pauses alerts on all your devices.")
+                        .textStyle(.small)
+                }
                 if enabled && device.status != .ready {
                     Text("Your account has alerts enabled. This iPhone still needs setup.")
                         .textStyle(.small)
                     Button("Pause alerts on all devices") { Task { await model.set(false) } }
+                        .multilineTextAlignment(.leading)
                         .disabled(model.isBusy || !model.isActive)
                         .accessibilityIdentifier("pilot.push.pauseAll")
                 }
@@ -239,11 +288,10 @@ private struct PilotPushSettings: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        SettingsSection(title: "Push notifications") {
+        VStack(alignment: .leading, spacing: 8) {
             if let preference {
                 PilotPushPreferenceControl(model: preference, device: model)
                     .id(ObjectIdentifier(preference))
-                if model.status != .ready { Divider() }
             }
             switch model.status {
             case .unavailable:
@@ -266,6 +314,7 @@ private struct PilotPushSettings: View {
                 Text("Turn on daily brief alerts to try again.").textStyle(.small)
             }
         }
+        .padding(.bottom, 8)
     }
 }
 

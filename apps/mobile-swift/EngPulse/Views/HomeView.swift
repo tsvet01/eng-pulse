@@ -31,6 +31,7 @@ struct HomeViewContent: View {
                 saved: summariesStore.savedContent(for: summary),
                 cacheService: summariesStore.cacheService,
                 feedback: summariesStore.pilotFeedback,
+                isAdmin: summariesStore.isAdmin,
                 onShown: { summariesStore.markRead(summary) }
             )
             .quickPage()

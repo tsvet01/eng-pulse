@@ -104,17 +104,3 @@ extension TimeInterval {
         return String(format: "%d:%02d", mins, secs)
     }
 }
-
-// Use the app icon artwork consistently inside the app.
-struct PulseMark: View {
-    var size: CGFloat = 32
-
-    var body: some View {
-        Image("AppLogo")
-            .resizable()
-            .scaledToFit()
-            .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
-            .accessibilityHidden(true)
-    }
-}
