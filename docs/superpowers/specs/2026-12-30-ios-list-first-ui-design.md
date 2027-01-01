@@ -53,6 +53,7 @@ One set of styles on every screen, named in `Theme.swift`. Anton asked on 1 Janu
 
 - Top bar: search and settings. The logo, app name and article count go.
 - Every brief looks the same: the title, with a small dim line under it ("openwall.com · 30 Dec"). Newest first.
+- Titles take at most two lines, three in larger text, with no limit in the accessibility sizes. Of the newest 120 titles, 19 need a third line and end with "…". The full title is in Info.
 - Tried on Anton's phone on 31 December and dropped: day numbers beside the titles, month names between rows, and larger "Today" and "Yesterday" briefs.
 - **A blue dot marks an unread brief.** It sits in the left margin beside the first line, so titles never move, and read titles keep their colour. Only the newest seven briefs can have a dot; otherwise a new account, or an old backlog, would show one on every row. VoiceOver says "Unread".
 - Search: an icon beside settings opens a field at the top. Results look like the list. Pull-down search (`.searchable`) was tried and dropped: from iOS 26 it is a floating bar at the bottom that is always visible, covers the list and sits where the player goes.

@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import EngPulse
 
@@ -40,6 +41,27 @@ final class BriefListTests: XCTestCase {
         let unread = BriefList.unreadDates(in: all) { ["2026-12-29", "2026-12-22"].contains($0.date) }
         XCTAssertEqual(unread.sorted(), ["2026-12-24", "2026-12-25", "2026-12-26", "2026-12-27", "2026-12-28", "2026-12-30"])
         XCTAssertEqual(BriefList.unreadDates(in: []) { _ in false }, [])
+    }
+
+    @MainActor
+    private func rowHeight(_ title: String, _ size: DynamicTypeSize) -> CGFloat {
+        let row = BriefRow(summary: brief("2026-12-30", title: title, url: "https://example.com/a"), isUnread: true)
+            .environment(\.dynamicTypeSize, size)
+        return UIHostingController(rootView: row).sizeThatFits(in: CGSize(width: 345, height: 10_000)).height
+    }
+
+    @MainActor
+    func testALongTitleTakesTwoLinesInTheList() {
+        let long = String(repeating: "word ", count: 40)
+        XCTAssertEqual(rowHeight(long, .large), rowHeight("One\nTwo", .large))
+        XCTAssertLessThan(rowHeight("One", .large), rowHeight("One\nTwo", .large), "A short title leaves no gap")
+    }
+
+    @MainActor
+    func testLargerTextGetsMoreLinesForTheTitle() {
+        let long = String(repeating: "word ", count: 40)
+        XCTAssertEqual(rowHeight(long, .xxLarge), rowHeight("One\nTwo\nThree", .xxLarge))
+        XCTAssertGreaterThan(rowHeight(long, .accessibility1), rowHeight("One\nTwo\nThree\nFour", .accessibility1), "The largest sizes cut nothing")
     }
 
     func testSearchIgnoresSurroundingSpacesAndCase() {

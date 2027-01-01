@@ -195,6 +195,7 @@ struct DetailView: View {
         NavigationStack {
             List {
                 Section {
+                    Text(verbatim: summary.title)
                     LabeledContent("Source", value: summary.source)
                     LabeledContent("Date", value: summary.date)
                     LabeledContent("Summarized by", value: summary.modelDisplayName)

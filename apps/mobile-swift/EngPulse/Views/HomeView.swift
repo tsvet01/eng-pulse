@@ -155,15 +155,23 @@ struct HomeViewContent: View {
 }
 
 // MARK: - Row
-private struct BriefRow: View {
+struct BriefRow: View {
     let summary: Summary
     let isUnread: Bool
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    /// Two lines keep the rows even. Larger text fits fewer words on a line, so it gets more lines.
+    private var titleLines: Int? {
+        if textSize.isAccessibilitySize { return nil }
+        return textSize > .xLarge ? 3 : 2
+    }
 
     var body: some View {
         NavigationLink(value: summary) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: summary.title)
                     .textStyle(.body)
+                    .lineLimit(titleLines)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .overlay(alignment: .topLeading) { if isUnread { unreadDot } }
