@@ -117,6 +117,7 @@ pub fn brief_for_api(
         article_title: article_title.into(),
         model: model.map(String::from),
         eval_score,
+        audio: None,
     })
 }
 
@@ -238,7 +239,8 @@ mod tests {
             if !name.starts_with("brief") {
                 continue;
             }
-            let expected: Brief = serde_json::from_value(fixture).unwrap();
+            let mut expected: Brief = serde_json::from_value(fixture).unwrap();
+            expected.audio = None;
             let actual = brief_for_api(
                 &expected.date,
                 &expected.payload.to_string(),

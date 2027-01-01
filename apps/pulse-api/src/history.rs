@@ -238,6 +238,7 @@ impl PublicArchive {
                 article_title: entry.title.clone(),
                 model: entry.model.clone(),
                 eval_score: entry.eval_score,
+                audio: None,
             });
         }
         // A concurrent publication must not mix two manifest snapshots.

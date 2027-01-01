@@ -1,6 +1,15 @@
 {
   "article_title": "Example post",
   "article_url": "https://example.com/post",
+  "audio": {
+    "bytes": 4400000,
+    "duration_seconds": 152.5,
+    "id": "2026-09-01-0123456789abcdef",
+    "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "speed": 1.2,
+    "url": "https://storage.googleapis.com/tsvet01-agent-brain/audio/v3/2026-09-01-0123456789abcdef.flac",
+    "voice": "en-US-Neural2-J"
+  },
   "date": "2026-09-01",
   "eval_score": 0.95,
   "feed_slug": "engineering",
