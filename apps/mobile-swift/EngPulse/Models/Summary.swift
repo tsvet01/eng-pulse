@@ -14,6 +14,7 @@ struct Summary: Identifiable, Codable, Equatable, Hashable {
     let promptVersion: String?
     let evalScore: Double?
     let format: String?
+    var audio: BriefAudio?
 
     enum CodingKeys: String, CodingKey {
         case date, url, title
@@ -23,12 +24,13 @@ struct Summary: Identifiable, Codable, Equatable, Hashable {
         case selectedBy = "selected_by"
         case promptVersion = "prompt_version"
         case evalScore = "eval_score"
-        case format
+        case format, audio
     }
 
     init(date: String, url: String, title: String, summarySnippet: String? = nil,
          originalUrl: String? = nil, model: String? = nil, selectedBy: String? = nil,
-         promptVersion: String? = nil, evalScore: Double? = nil, format: String? = nil) {
+         promptVersion: String? = nil, evalScore: Double? = nil, format: String? = nil,
+         audio: BriefAudio? = nil) {
         self.date = date
         self.url = url
         self.title = title
@@ -39,6 +41,7 @@ struct Summary: Identifiable, Codable, Equatable, Hashable {
         self.promptVersion = promptVersion
         self.evalScore = evalScore
         self.format = format
+        self.audio = audio
     }
 
     // Cached date formatter for performance

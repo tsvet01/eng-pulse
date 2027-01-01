@@ -22,7 +22,18 @@ PEM = "-----BEGIN PRIVATE KEY-----\nSUPERSECRETKEYMATERIAL\n-----END PRIVATE KEY
 KEY_ID = "ABCD123456"
 ISSUER = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 SUPABASE = "sb_publishable_SUPERSECRETTOKEN"
-TTS = "AIzaSUPERSECRETTTS"
+
+
+class SpeechKeyTest(unittest.TestCase):
+    def test_app_and_release_files_hold_no_speech_key(self):
+        # Split, so this file does not match itself.
+        names = ("GOOGLE_CLOUD" "_TTS", "GoogleCloud" "TTS", "texttospeech" ".googleapis.com")
+        files = subprocess.run(
+            ["git", "ls-files", "-z", "apps/mobile-swift", ".github/workflows", "scripts"],
+            cwd=ROOT, check=True, capture_output=True, text=True).stdout.split("\0")
+        found = [f for f in files if f and (ROOT / f).is_file()
+                 and any(n.encode() in (ROOT / f).read_bytes() for n in names)]
+        self.assertEqual(found, [])
 
 
 class PrepareTestFlightTest(unittest.TestCase):
@@ -48,7 +59,6 @@ class PrepareTestFlightTest(unittest.TestCase):
             "issuer_id": ISSUER,
             "api_key": PEM,
             "supabase_key": SUPABASE,
-            "tts_key": TTS,
             "build_number": "",
             "run_number": "17",
             "include_carplay": "false",
@@ -79,7 +89,6 @@ class PrepareTestFlightTest(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(key.parent.stat().st_mode), 0o700)
         secrets = (self.app / "Secrets.xcconfig").read_text()
         self.assertIn(f"SUPABASE_PUBLISHABLE_KEY = {SUPABASE}\n", secrets)
-        self.assertIn(f"GOOGLE_CLOUD_TTS_API_KEY = {TTS}\n", secrets)
         self.assertEqual(stat.S_IMODE((self.app / "Secrets.xcconfig").stat().st_mode), 0o600)
         self.assertEqual((self.app / "EngPulse" / "GoogleService-Info.plist").read_bytes(),
                          (ROOT / "apps" / "mobile-swift" / "GoogleService-Info.plist.ci").read_bytes())
@@ -129,8 +138,6 @@ class PrepareTestFlightTest(unittest.TestCase):
         self.assertNotIn("SECRETVALUE", str(error.exception))
         with self.assertRaises(MODULE.ConfigError):
             self.prepare(supabase_key="YOUR_PUBLISHABLE_KEY")
-        self.prepare(tts_key="")
-        self.assertIn("GOOGLE_CLOUD_TTS_API_KEY = \n", (self.app / "Secrets.xcconfig").read_text())
         with self.assertRaises(MODULE.ConfigError) as error:
             self.prepare(include_carplay="yes")
         self.assertIn("INCLUDE_CARPLAY", str(error.exception))
@@ -142,7 +149,6 @@ class PrepareTestFlightTest(unittest.TestCase):
             "APP_STORE_CONNECT_ISSUER_ID": ISSUER,
             "APP_STORE_CONNECT_API_KEY": PEM,
             "SUPABASE_PUBLISHABLE_KEY": SUPABASE,
-            "GOOGLE_CLOUD_TTS_API_KEY": TTS,
             "BUILD_NUMBER_INPUT": "",
             "RUN_NUMBER": "3",
             "INCLUDE_CARPLAY": "false",
@@ -159,7 +165,6 @@ class PrepareTestFlightTest(unittest.TestCase):
         blob = result.stdout + result.stderr
         self.assertNotIn("SUPERSECRETKEYMATERIAL", blob)
         self.assertNotIn(SUPABASE, blob)
-        self.assertNotIn(TTS, blob)
         self.assertIn("build 3", result.stdout)
 
     def test_workflow_is_manual_and_names_the_same_secrets_as_the_doc(self):
@@ -173,7 +178,7 @@ class PrepareTestFlightTest(unittest.TestCase):
         self.assertNotRegex(workflow, r"(?m)^  (push|pull_request|schedule):")
         uses = re.findall(r"(?m)^\s*- uses: .+$", workflow)
         self.assertEqual(uses, [f"      - uses: {pin}"])
-        for name in MODULE.REQUIRED_SECRETS + MODULE.OPTIONAL_SECRETS:
+        for name in MODULE.REQUIRED_SECRETS:
             self.assertIn(f"secrets.{name}", workflow)
             self.assertIn(f"### {name}", doc)
         self.assertIn("runs-on: xcode-27", workflow)

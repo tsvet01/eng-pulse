@@ -8,7 +8,7 @@ A green run means App Store Connect accepted the package. The upload is a TestFl
 
 The job uses a GitHub-hosted `xcode-27` runner (arm64, Xcode 27 / iOS 27 SDK).
 
-1. It writes the ignored `Secrets.xcconfig` and the CI Firebase placeholder for that run. Pilot builds do not initialize Firebase. The files are not uploaded as artifacts, because the archive's Info.plist contains the publishable key and any Cloud TTS key.
+1. It writes the ignored `Secrets.xcconfig` and the CI Firebase placeholder for that run. Pilot builds do not initialize Firebase. The files are not uploaded as artifacts, because the archive's Info.plist contains the publishable key.
 2. It sets the archived push entitlement to `production`. Distribution profiles reject `development`.
 3. It archives the `EngPulse` scheme in **Release** for a generic iOS device without a development profile (which would need a registered device), then ad-hoc signs the archived `.app` with the patched entitlements so export preserves Sign in with Apple and Push Notifications.
 4. It exports with App Store Connect API automatic signing and uploads the result. `CFBundleShortVersionString` stays `1.0` (`MARKETING_VERSION`). `CFBundleVersion` is the build number below. The app declares `ITSAppUsesNonExemptEncryption` false: it uses HTTPS and CryptoKit SHA-256 only.
@@ -27,7 +27,8 @@ Add these under **Settings → Secrets and variables → Actions → Repository 
 | `APP_STORE_CONNECT_ISSUER_ID` | yes | App Store Connect API page |
 | `APP_STORE_CONNECT_API_KEY` | yes | The downloaded `.p8` |
 | `SUPABASE_PUBLISHABLE_KEY` | yes | Supabase API settings |
-| `GOOGLE_CLOUD_TTS_API_KEY` | no | Google Cloud TTS key |
+
+Listening needs no key: the daily job makes the audio and the app downloads it.
 
 ### APP_STORE_CONNECT_API_KEY_ID
 
@@ -49,10 +50,6 @@ The key needs the **Admin** role so the first run can create the distribution ce
 ### SUPABASE_PUBLISHABLE_KEY
 
 In the Supabase project `zimjnykjqsxwsidwmemd`, open **Project Settings → API Keys** and copy the public publishable key. Use that key, never the service-role key, the SMTP password, or a signing secret. The TestFlight build cannot sign in without it. It is the same value as the local `Secrets.xcconfig` entry. The workflow accepts letters, digits, `.`, `_`, and `-`.
-
-### GOOGLE_CLOUD_TTS_API_KEY
-
-Optional. Leave the secret unset to ship without Cloud Text-to-Speech. On-device speech still works. To enable Cloud TTS, use the same API key as the local `GOOGLE_CLOUD_TTS_API_KEY` in `Secrets.xcconfig` (Cloud Text-to-Speech enabled on the GCP project). The value is restricted to letters, digits, `.`, `_`, and `-`.
 
 ## Apple Developer portal
 

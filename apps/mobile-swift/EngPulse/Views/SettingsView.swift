@@ -22,8 +22,6 @@ struct SettingsView: View {
     @EnvironmentObject var ttsService: TTSService
     @Environment(\.openURL) private var openURL
     @AppStorage("ttsSpeechRate") private var speechRate: Double = 0.55
-    @AppStorage("ttsPitch") private var pitch: Double = 1.0
-    @AppStorage("ttsVoice") private var selectedVoice: String = Neural2Voice.maleJ.rawValue
 
     @State private var showClearCacheAlert = false
     @State private var readCount: Int = 0
@@ -45,18 +43,6 @@ struct SettingsView: View {
                             .tint(.accentColor)
                             .accessibilityLabel("Speech rate")
                             .accessibilityValue(rateLabel)
-                    }
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        adaptiveRow {
-                            Text("Voice pitch").textStyle(.body)
-                            if !dynamicTypeSize.isAccessibilitySize { Spacer() }
-                            Text(pitchLabel).textStyle(.body, .onSurfaceVariant)
-                        }
-                        Slider(value: $pitch, in: 0.5...1.5, step: 0.1)
-                            .tint(.accentColor)
-                            .accessibilityLabel("Voice pitch")
-                            .accessibilityValue(pitchLabel)
                     }
                 }
 
@@ -179,10 +165,6 @@ struct SettingsView: View {
 
     private var rateLabel: String {
         speechRate < 0.35 ? "Slow" : speechRate > 0.65 ? "Fast" : "Normal"
-    }
-
-    private var pitchLabel: String {
-        pitch < 0.7 ? "Low" : pitch > 1.3 ? "High" : "Normal"
     }
 
     private func loadCacheSize() async {
