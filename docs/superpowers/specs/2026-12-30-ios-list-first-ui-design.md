@@ -44,6 +44,7 @@ One set of styles on every screen, named in `Theme.swift`. Anton asked on 1 Janu
 | Code | 13, fixed-width | Code blocks |
 
 - Dark mode is charcoal (`#18191B`), not navy. One dark and one light look, no themes to choose.
+- Every page has the standard iOS header, and the page scrolls underneath it. Text starts right below it, on the same line on every page. Where the header has text of its own, the page fades out behind it.
 - One font, the iPhone's own. Sizes follow the text size set on the iPhone.
 - Settings and "Your interests" follow the reader: a small grey label, then plain rows. No cards or icon tiles.
 - Technical depth is chosen like a rating: the chosen word is bold and coloured.

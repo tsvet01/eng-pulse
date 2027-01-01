@@ -149,11 +149,12 @@ struct DetailView: View {
                 }
             }
             .padding(.horizontal, DesignTokens.pagePadding)
-            .padding(.top, 16)
+            .padding(.top, DesignTokens.pageTop)
             .padding(.bottom, 24)
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity)
         }
+        .readableHeader()
         .background(Color.surface)
         .scrollContentBackground(.hidden)
         .safeAreaInset(edge: .bottom) {

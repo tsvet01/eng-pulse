@@ -16,7 +16,6 @@ struct EngPulseApp: App {
         let services = AppServices.shared
         _appState = StateObject(wrappedValue: services.appState)
         _ttsService = StateObject(wrappedValue: services.ttsService)
-        configureAppearance()
     }
 
     var body: some Scene {
@@ -44,20 +43,6 @@ struct EngPulseApp: App {
                 UIApplication.shared.ignoreSnapshotOnNextApplicationLaunch()
             }
         }
-    }
-
-    private func configureAppearance() {
-        let dark = Color.Dark.surface
-        let light = Color.Light.surface
-        let navBg = UIColor { traits in
-            traits.userInterfaceStyle == .dark ? UIColor(dark) : UIColor(light)
-        }
-        let appearance = UINavigationBarAppearance()
-        appearance.configureWithOpaqueBackground()
-        appearance.backgroundColor = navBg
-        appearance.shadowColor = .clear
-        UINavigationBar.appearance().standardAppearance = appearance
-        UINavigationBar.appearance().scrollEdgeAppearance = appearance
     }
 
     private func setupNotifications() async {

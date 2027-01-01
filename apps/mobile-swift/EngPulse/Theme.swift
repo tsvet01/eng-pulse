@@ -92,6 +92,7 @@ enum DesignTokens {
     static let lineSpacing: CGFloat = 5
     static let sectionSpacing: CGFloat = 24
     static let pagePadding: CGFloat = 24
+    static let pageTop: CGFloat = 4 // The header already leaves space below its buttons.
 }
 
 // MARK: - Time formatting

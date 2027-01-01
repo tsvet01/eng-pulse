@@ -357,6 +357,19 @@ final class PilotReaderIntegrationTests: XCTestCase {
     /// How many pixels below the top bar are blue like the unread dot, and how many are dark like a title.
     @MainActor
     private func pixels(in window: UIWindow) -> (blue: Int, dark: Int) {
+        let (bytes, width) = drawing(of: window)
+        var blue = 0, dark = 0
+        for i in stride(from: width * 120 * 4, to: bytes.count, by: 4) {
+            let (r, g, b) = (bytes[i], bytes[i + 1], bytes[i + 2])
+            if b > 200, r < 80 { blue += 1 }
+            if max(r, g, b) < 80 { dark += 1 }
+        }
+        return (blue, dark)
+    }
+
+    /// The window's pixels, four bytes each.
+    @MainActor
+    private func drawing(of window: UIWindow) -> (bytes: [UInt8], width: Int) {
         let size = window.bounds.size
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
@@ -367,13 +380,7 @@ final class PilotReaderIntegrationTests: XCTestCase {
                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
         context?.interpolationQuality = .none // Smoothing changes the colour of thin letters.
         context?.draw(image.cgImage!, in: CGRect(origin: .zero, size: size))
-        var blue = 0, dark = 0
-        for i in stride(from: width * 120 * 4, to: bytes.count, by: 4) {
-            let (r, g, b) = (bytes[i], bytes[i + 1], bytes[i + 2])
-            if b > 200, r < 80 { blue += 1 }
-            if max(r, g, b) < 80 { dark += 1 }
-        }
-        return (blue, dark)
+        return (bytes, width)
     }
 
     @MainActor
@@ -421,6 +428,91 @@ final class PilotReaderIntegrationTests: XCTestCase {
         XCTAssertEqual(paths.dropFirst(2), ["briefs"])
         XCTAssertEqual(services.pilotReader?.appState.summaries.count, 1)
         await services.pilotAccountModel?.signOut()
+    }
+
+    // MARK: - Header
+
+    /// Shows a page in a window and returns it with its scroll view.
+    @MainActor
+    private func page(_ view: some View, in context: PilotReaderContext) async throws -> (UIWindow, UIScrollView) {
+        func scroller(_ view: UIView) -> UIScrollView? {
+            if let found = view as? UIScrollView, found.bounds.height > 400 { return found }
+            return view.subviews.lazy.compactMap { scroller($0) }.first
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: NavigationStack { view.background(Color.surface) }
+            .environmentObject(context.appState).environmentObject(context.ttsService))
+        window.isHidden = false
+        addTeardownBlock { @MainActor in window.isHidden = true }
+        try await wait("The page is on screen") { scroller(window) != nil }
+        try await Task.sleep(for: .milliseconds(300))
+        return (window, try XCTUnwrap(scroller(window)))
+    }
+
+    /// The lines with text at the left of the page, away from the header's own title and buttons.
+    @MainActor
+    private func textLines(in window: UIWindow) -> [Int] {
+        let (bytes, width) = drawing(of: window)
+        return (0..<bytes.count / width / 4).filter { y in
+            let row = y * width * 4
+            return (24..<130).contains { x in abs(Int(bytes[row + x * 4]) - Int(bytes[row + 4])) > 40 }
+        }
+    }
+
+    @MainActor
+    private func headerPages() async throws -> (PilotReaderContext, [(String, AnyView)]) {
+        let context = try await context(root: root(), transport: FeedTransport(count: 20))
+        await context.appState.loadSummaries()
+        let brief = try XCTUnwrap(context.appState.summaries.first)
+        try await wait("The brief is saved") { context.appState.savedContent(for: brief) != nil }
+        context.appState.summaries.forEach { context.appState.markRead($0) }
+        return (context, [("list", AnyView(HomeViewContent(navigationPath: .constant(NavigationPath())))),
+            ("article", AnyView(DetailView(summary: brief, saved: context.appState.savedContent(for: brief), cacheService: context.appState.cacheService)))])
+    }
+
+    @MainActor
+    func testTextStartsRightBelowTheHeaderOnBothPages() async throws {
+        let (context, pages) = try await headerPages()
+        var starts: [Int] = []
+        for (name, view) in pages {
+            let (window, scroll) = try await page(view, in: context)
+            let header = Int(scroll.adjustedContentInset.top)
+            let first = try XCTUnwrap(textLines(in: window).first, name)
+            XCTAssertGreaterThanOrEqual(first, header, "The header covers nothing, \(name)")
+            XCTAssertLessThanOrEqual(first, header + 12, name)
+            starts.append(first - header)
+        }
+        XCTAssertLessThanOrEqual(abs(starts[0] - starts[1]), 3, "Both pages start on the same line")
+        context.invalidate()
+    }
+
+    @MainActor
+    func testTitlesShowUnderTheListHeaderButNotBehindHeaderText() async throws {
+        let (context, pages) = try await headerPages()
+        for (name, view) in pages + [("settings", AnyView(SettingsView()))] {
+            let (window, scroll) = try await page(view, in: context)
+            let header = Int(window.safeAreaInsets.top)..<Int(scroll.adjustedContentInset.top) - 14 // The row of buttons.
+            XCTAssertFalse(textLines(in: window).contains { header.contains($0) }, name)
+            scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentOffset.y + 40), animated: false)
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertEqual(textLines(in: window).contains { header.contains($0) }, name == "list", name)
+        }
+        context.invalidate()
+    }
+
+    @MainActor
+    func testTheHeaderDoesNotCoverTheOfflineNote() async throws {
+        let context = try await context(root: root(), transport: ListTransport([(200, Self.goodList)]))
+        await context.appState.loadSummaries()
+        await context.appState.loadSummaries()
+        XCTAssertTrue(context.appState.isOffline)
+        let (window, scroll) = try await page(HomeViewContent(navigationPath: .constant(NavigationPath())), in: context)
+        let header = Int(scroll.adjustedContentInset.top)
+        let first = try XCTUnwrap(textLines(in: window).first)
+        XCTAssertGreaterThanOrEqual(first, header)
+        XCTAssertLessThanOrEqual(first, header + 12)
+        context.invalidate()
     }
 
     // MARK: - Opening a brief

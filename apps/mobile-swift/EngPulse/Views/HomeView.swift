@@ -105,7 +105,7 @@ struct HomeViewContent: View {
                 }
             }
             .padding(.horizontal, DesignTokens.pagePadding)
-            .padding(.top, 16)
+            .padding(.top, DesignTokens.pageTop - (status == nil && !briefs.isEmpty ? BriefRow.padding : 0))
             .padding(.bottom, 24)
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity)
@@ -159,6 +159,7 @@ struct HomeViewContent: View {
 
 // MARK: - Row
 struct BriefRow: View {
+    static let padding: CGFloat = 12
     let summary: Summary
     let isUnread: Bool
     let open: () -> Void
@@ -182,7 +183,7 @@ struct BriefRow: View {
                 Text(verbatim: BriefList.detail(summary))
                     .textStyle(.small)
             }
-            .padding(.vertical, 12)
+            .padding(.vertical, Self.padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
