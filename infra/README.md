@@ -85,5 +85,8 @@ gcloud storage buckets create gs://tsvet01-pulse-backups-eu --project=tsvet01 --
 gcloud storage buckets add-iam-policy-binding gs://tsvet01-pulse-backups-eu --member=serviceAccount:pulse-backup@tsvet01.iam.gserviceaccount.com --role=roles/storage.objectAdmin
 ```
 
-Nothing alerts when a backup fails. Check for a dump from today with
-`gcloud storage ls -l gs://tsvet01-pulse-backups-eu/postgres/`.
+The `backup` job in **Actions → Pilot feed freshness** fails when the newest
+dump is missing or too small, and GitHub emails you about the failed run. Then
+read `/var/log/pulse-backup.log` on the server, fix the cause, run
+`/opt/pulse/backup.sh` as `deploy`, and run the workflow again. The check does
+not restore the dump.
