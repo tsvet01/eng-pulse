@@ -33,10 +33,11 @@ struct HomeViewContent: View {
                 feedback: summariesStore.pilotFeedback,
                 onShown: { summariesStore.markRead(summary) }
             )
+            .quickPage()
         }
         .navigationDestination(for: String.self) { value in
             if value == "settings" {
-                SettingsView()
+                SettingsView().quickPage()
             }
         }
         .toolbar {
@@ -52,7 +53,9 @@ struct HomeViewContent: View {
                     }
                     .accessibilityLabel(isSearching ? "Close search" : "Search")
                 }
-                NavigationLink(value: "settings") {
+                Button {
+                    if navigationPath.isEmpty { $navigationPath.open("settings") }
+                } label: {
                     Image(systemName: "gearshape")
                         .foregroundStyle(Color.onSurfaceVariant)
                         .barButtonArea()
@@ -200,15 +203,6 @@ struct BriefRow: View {
             .overlay { Circle().fill(.blue).frame(width: 8, height: 8) }
             .offset(x: -16)
             .accessibilityHidden(true)
-    }
-}
-
-extension Binding where Value == NavigationPath {
-    /// Shows a brief at once. The standard slide takes half a second, much longer than getting the text.
-    func open(_ summary: Summary) {
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) { wrappedValue.append(summary) }
     }
 }
 

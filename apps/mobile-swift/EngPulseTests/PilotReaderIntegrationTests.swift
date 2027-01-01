@@ -557,7 +557,7 @@ final class PilotReaderIntegrationTests: XCTestCase {
     }
 
     @MainActor
-    func testABriefOpensWithoutASlide() async throws {
+    func testPagesOpenAndCloseWithTheSameShortFade() async throws {
         final class Box: ObservableObject { @Published var path = NavigationPath() }
         struct Screen: View {
             @ObservedObject var box: Box
@@ -578,14 +578,34 @@ final class PilotReaderIntegrationTests: XCTestCase {
         try await wait("The list is on screen") { stack(window.rootViewController)?.viewControllers.count == 1 }
         try await Task.sleep(for: .milliseconds(500)) // iOS never slides while the first screen is still appearing.
         let navigation = try XCTUnwrap(stack(window.rootViewController))
-        Binding(get: { box.path }, set: { box.path = $0 }).open(try XCTUnwrap(context.appState.summaries.first))
-        var slid = false
-        for _ in 0..<100 {
-            slid = slid || navigation.transitionCoordinator != nil
-            try await Task.sleep(for: .milliseconds(3))
+
+        func watch(_ action: () -> Void) async throws -> (slid: Bool, fade: TimeInterval?) {
+            var slid = false
+            var fade: TimeInterval?
+            action()
+            for _ in 0..<100 {
+                slid = slid || navigation.transitionCoordinator != nil
+                fade = fade ?? navigation.view.layer.animation(forKey: kCATransition)?.duration
+                try await Task.sleep(for: .milliseconds(3))
+            }
+            return (slid, fade)
         }
-        XCTAssertEqual(navigation.viewControllers.count, 2)
-        XCTAssertFalse(slid)
+
+        let path = Binding(get: { box.path }, set: { box.path = $0 })
+        let brief = try XCTUnwrap(context.appState.summaries.first)
+        for (name, open) in [("brief", { path.open(brief) }), ("settings", { path.open("settings") })] {
+            let opening = try await watch(open)
+            XCTAssertEqual(navigation.viewControllers.count, 2, name)
+            XCTAssertFalse(opening.slid, name)
+            XCTAssertEqual(opening.fade, QuickPageController.fadeDuration, name)
+
+            let back = try XCTUnwrap(navigation.topViewController?.navigationItem.backAction, name)
+            let closing = try await watch { back.performWithSender(nil, target: nil) }
+            XCTAssertEqual(navigation.viewControllers.count, 1, name)
+            XCTAssertFalse(closing.slid, name)
+            XCTAssertEqual(closing.fade, opening.fade, name)
+            XCTAssertTrue(box.path.isEmpty, "\(name): the app knows the page was closed, so it can be opened again")
+        }
         context.invalidate()
     }
 

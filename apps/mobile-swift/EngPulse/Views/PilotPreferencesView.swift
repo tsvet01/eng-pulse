@@ -2,10 +2,11 @@ import SwiftUI
 
 struct PilotPreferencesSettingsLink: View {
     @ObservedObject var model: PilotPreferencesModel
+    @State private var isOpen = false
 
     var body: some View {
-        NavigationLink {
-            PilotPreferencesView(model: model)
+        Button {
+            withoutSlide { isOpen = true }
         } label: {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -25,6 +26,7 @@ struct PilotPreferencesSettingsLink: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("preferences.open")
+        .navigationDestination(isPresented: $isOpen) { PilotPreferencesView(model: model).quickPage() }
     }
 
     private var summary: String {
