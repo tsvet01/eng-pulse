@@ -111,7 +111,7 @@ struct MarkdownContentView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 16) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 blockView(block)
                     .textSelection(.enabled)
@@ -128,7 +128,7 @@ struct MarkdownContentView: View {
             inlineMarkdown(text)
                 .font(.body)
                 .lineSpacing(5)
-                .foregroundColor(.primary)
+                .foregroundColor(.onSurface)
                 .fixedSize(horizontal: false, vertical: true)
         case .unorderedList(let text):
             unorderedListView(text)
@@ -152,28 +152,28 @@ struct MarkdownContentView: View {
             inlineMarkdown(text)
                 .font(.system(.title, design: .serif))
                 .fontWeight(.bold)
-                .foregroundColor(.primary)
+                .foregroundColor(.onSurface)
                 .padding(.top, 16)
                 .padding(.bottom, 2)
         case 2:
             inlineMarkdown(text)
                 .font(.system(.title2, design: .serif))
                 .fontWeight(.semibold)
-                .foregroundColor(.primary)
+                .foregroundColor(.onSurface)
                 .padding(.top, 14)
                 .padding(.bottom, 2)
         case 3:
             inlineMarkdown(text)
                 .font(.system(.title3, design: .serif))
                 .fontWeight(.semibold)
-                .foregroundColor(.primary)
+                .foregroundColor(.onSurface)
                 .padding(.top, 10)
                 .padding(.bottom, 2)
         case 4:
             inlineMarkdown(text)
                 .font(.system(.headline, design: .serif))
                 .fontWeight(.bold)
-                .foregroundColor(.primary)
+                .foregroundColor(.onSurface)
                 .padding(.top, 8)
                 .padding(.bottom, 2)
         default:
@@ -332,9 +332,6 @@ struct MarkdownContentView: View {
     // MARK: - Inline Markdown
 
     func inlineMarkdown(_ text: String) -> Text {
-        if let attributed = try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
-            return Text(attributed)
-        }
-        return Text(text)
+        Text(BriefText.inline(text))
     }
 }

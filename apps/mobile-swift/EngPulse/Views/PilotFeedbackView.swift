@@ -1,40 +1,59 @@
 import SwiftUI
 
+extension PilotFeedbackAspect {
+    var title: String { self == .selection ? "Article" : "Summary" }
+    var choices: [(value: Int, word: String)] {
+        self == .selection ? [(1, "Useful"), (-1, "Not useful")] : [(1, "Good"), (-1, "Poor")]
+    }
+}
+
+/// Two ratings in plain words, lined up as a small table.
 struct PilotFeedbackView: View {
     @ObservedObject var model: PilotFeedbackModel
     let context: PilotFeedbackContext
-    @State private var actionError: String?
+    @State private var saveError: PilotFeedbackNotice?
 
     private var record: PilotFeedbackRecord { model.record(for: context) }
+    private var isLocked: Bool { model.isSyncing || !model.isActive }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Your feedback").font(.headline)
-            feedbackRow(.selection, title: "Article relevance", detail: "Was this article useful to you?")
-            feedbackRow(.brief, title: "Summary quality", detail: "Was the summary clear and accurate?")
-            if !record.conflicts.isEmpty {
-                Text("Changed on another device. Review the saved rating, then choose again.")
-                    .font(.caption).foregroundStyle(.orange)
-            }
-            HStack(alignment: .top) {
-                Text(status).font(.caption).foregroundStyle(Color.onSurfaceVariant)
-                    .accessibilityIdentifier("feedback.status")
-                Spacer(minLength: 8)
-                if model.error(for: context) != nil || actionError != nil {
-                    Button("Retry") {
-                        actionError = nil
-                        Task { await model.refresh(context: context) }
+        VStack(alignment: .leading, spacing: 0) {
+            // Large text gets a line for each word.
+            ViewThatFits(in: .horizontal) {
+                Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 0) {
+                    ForEach(PilotFeedbackAspect.allCases, id: \.self) { aspect in
+                        GridRow { rating(aspect) }
                     }
-                    .disabled(model.isSyncing || !model.isActive)
-                    .accessibilityIdentifier("feedback.retry")
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(PilotFeedbackAspect.allCases, id: \.self) { rating($0) }
                 }
             }
+            .font(.subheadline)
+            .disabled(isLocked)
+            if let notice = saveError ?? model.notice(for: context) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(notice.message)
+                        .accessibilityIdentifier("feedback.status")
+                    Spacer(minLength: 8)
+                    if notice.canRetry {
+                        Button {
+                            saveError = nil
+                            Task { await model.refresh(context: context) }
+                        } label: {
+                            Text("Retry")
+                                .foregroundStyle(Color.accentColor)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .disabled(isLocked)
+                        .accessibilityIdentifier("feedback.retry")
+                    }
+                }
+                .font(.footnote)
+                .foregroundStyle(Color.onSurfaceVariant)
+            }
         }
-        .foregroundStyle(Color.onSurface)
-        .padding(DesignTokens.cardPadding)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.container)
-        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.cardRadius))
         .task(id: context) {
             await model.refresh(context: context)
             while !Task.isCancelled && model.isActive {
@@ -44,68 +63,49 @@ struct PilotFeedbackView: View {
         }
     }
 
-    private var status: String {
-        if let actionError { return actionError }
-        if model.isSyncing { return "Syncing feedback…" }
-        if let error = model.error(for: context) { return error }
-        if !record.pending.isEmpty { return "Saved on this device — waiting to sync." }
-        if record.snapshot.selection.revision > 0 || record.snapshot.brief.revision > 0 {
-            return "Saved to your account."
-        }
-        return "Ratings are saved to your account. They don’t change the daily brief yet."
-    }
-
-    private func feedbackRow(_ aspect: PilotFeedbackAspect, title: String, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.subheadline.weight(.medium))
-            Text(detail).font(.caption).foregroundStyle(Color.onSurfaceVariant)
-            HStack(spacing: 12) {
-                ratingButton(aspect, value: 1, title: title, symbol: "hand.thumbsup", label: "Useful")
-                ratingButton(aspect, value: -1, title: title, symbol: "hand.thumbsdown", label: "Not useful")
-                Spacer()
-                if record.displayed(aspect) != nil {
-                    Button("Undo") { rate(nil, aspect: aspect) }
-                        .frame(minWidth: 44, minHeight: 44)
-                        .accessibilityLabel("Undo \(title.lowercased()) rating")
-                        .accessibilityIdentifier("feedback.\(aspect.rawValue).clear")
-                }
-            }
-            .disabled(model.isSyncing || !model.isActive)
+    @ViewBuilder
+    private func rating(_ aspect: PilotFeedbackAspect) -> some View {
+        Text(aspect.title)
+            .foregroundStyle(Color.onSurfaceVariant)
+            .accessibilityHidden(true)
+        ForEach(aspect.choices, id: \.value) { choice in
+            choiceButton(aspect, value: choice.value, word: choice.word)
         }
     }
 
-    private func ratingButton(_ aspect: PilotFeedbackAspect, value: Int, title: String, symbol: String, label: String)
-        -> some View
-    {
+    private func choiceButton(_ aspect: PilotFeedbackAspect, value: Int, word: String) -> some View {
         let selected = record.displayed(aspect) == value
+        let choice = record.choice(tapping: value, aspect)
         return Button {
-            rate(selected ? nil : value, aspect: aspect)
+            rate(choice, aspect: aspect)
         } label: {
-            Image(systemName: symbol + (selected ? ".fill" : ""))
-                .font(.title3)
-                .foregroundStyle(selected ? (value == 1 ? Color.green : Color.red) : Color.onSurfaceVariant)
-                .frame(minWidth: 44, minHeight: 44)
-                .background(selected ? Color.onSurface.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 8))
+            // The hidden bold copy keeps the space, so choosing a word does not move the others.
+            Text(word).fontWeight(.semibold).hidden()
+                .overlay(alignment: .leading) {
+                    Text(word)
+                        .fontWeight(selected ? .semibold : .regular)
+                        .foregroundStyle(selected ? Color.accentColor : Color.onSurface)
+                        .fixedSize()
+                }
+                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(
-            "\(title): \(aspect == .brief ? (value == 1 ? "Good summary" : "Needs improvement") : label)"
-        )
-        .accessibilityValue(selected ? "Selected" : "Not selected")
+        .accessibilityLabel("\(aspect.title): \(word)")
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityHint(selected ? "Tap to undo your rating" : "Save this rating to your account")
+        .accessibilityHint(choice == nil ? "Clears your rating" : "")
         .accessibilityIdentifier("feedback.\(aspect.rawValue).\(value == 1 ? "up" : "down")")
     }
 
     private func rate(_ value: Int?, aspect: PilotFeedbackAspect) {
         do {
             try model.set(value: value, aspect: aspect, context: context)
-            actionError = nil
+            saveError = nil
             Task { await model.synchronize() }
         } catch {
-            actionError = (error as? PilotError) == .mappingUnavailable
-                ? "This older summary could not be matched. Retry feedback when available."
-                : "Couldn’t save this rating on your device. Please try your choice again."
+            saveError = (error as? PilotError) == .mappingUnavailable
+                ? PilotFeedbackNotice(message: "This older summary could not be matched. Retry feedback when available.", canRetry: true)
+                : PilotFeedbackNotice(message: "Couldn’t save this rating on your device. Please try your choice again.", canRetry: false)
         }
     }
 }

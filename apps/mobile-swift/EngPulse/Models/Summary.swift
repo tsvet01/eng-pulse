@@ -76,6 +76,12 @@ struct Summary: Identifiable, Codable, Equatable, Hashable {
             .components(separatedBy: ".").first?.capitalized ?? host
     }
 
+    /// Full site name for links, because `source` shortens "blog.cloudflare.com" to "Blog".
+    var originalHost: String? {
+        guard let host = originalUrl.flatMap(URL.init(string:))?.host else { return nil }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+
     var isInsightBrief: Bool {
         format == "insight-brief-v3"
     }
@@ -148,17 +154,4 @@ extension Summary {
         model: "gemini-3.1-pro-preview",
         selectedBy: "gemini-3.1-pro-preview"
     )
-
-    static let previewList: [Summary] = [
-        .preview,
-        Summary(
-            date: "2025-12-26",
-            url: "https://storage.googleapis.com/tsvet01-agent-brain/summaries/gemini/2025-12-26.md",
-            title: "Package managers keep using Git as a database",
-            summarySnippet: "Using Git as a database never works out...",
-            originalUrl: "https://nesbitt.io/2025/12/24/package-managers-keep-using-git-as-a-database.html",
-            model: "gemini-3.1-pro-preview",
-            selectedBy: "gemini-3.1-pro-preview"
-        )
-    ]
 }

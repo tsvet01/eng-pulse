@@ -229,6 +229,88 @@ final class PilotFeedbackTests: XCTestCase {
         XCTAssertTrue(restarted.record(for: shown).conflicts.isEmpty)
     }
 
+    // MARK: - Notices
+
+    private func offline(_ count: Int = 8) -> FeedbackTransport {
+        FeedbackTransport(Array(repeating: .failure(URLError(.notConnectedToInternet)), count: count))
+    }
+
+    func testOfflineWithNothingUnsentShowsNoNotice() async throws {
+        let (model, _) = try await make(offline())
+        await model.refresh(context: shown)
+        XCTAssertNil(model.notice(for: shown))
+        let unmatched = PilotFeedbackContext(date: day, legacyContent: "{\"deep_dive\":\"saved\"}")
+        await model.refresh(context: unmatched)
+        XCTAssertNil(model.notice(for: unmatched))
+    }
+
+    func testOfflineWithAnOlderSentRatingShowsNoNotice() async throws {
+        var sent = PilotFeedbackRecord()
+        sent.snapshot.selection = PilotFeedbackValue(value: 1, revision: 1)
+        try PilotFeedbackStore(root: root, identity: userA, user: userA).save(sent, date: day)
+        let (model, _) = try await make(offline())
+        await model.refresh(context: shown)
+        XCTAssertNil(model.notice(for: shown))
+    }
+
+    func testUnsentRatingOffersRetryOnlyAfterAFailedSync() async throws {
+        let (model, _) = try await make(offline())
+        try model.set(value: 1, aspect: .selection, context: shown)
+        XCTAssertNil(model.notice(for: shown), "A sync that has not failed needs no message")
+        await model.synchronize()
+        XCTAssertEqual(model.notice(for: shown), PilotFeedbackNotice(message: "Not sent yet. Saved on this phone.", canRetry: true))
+    }
+
+    func testConflictAsksToChooseAgainWithoutRetry() async throws {
+        let (model, _) = try await make(FeedbackTransport([reply(snapshot(-1, 3))]))
+        try model.set(value: 1, aspect: .selection, context: shown)
+        await model.synchronize()
+        XCTAssertEqual(model.notice(for: shown), PilotFeedbackNotice(message: "Changed on another device. Choose again.", canRetry: false))
+        try model.set(value: 1, aspect: .selection, context: shown)
+        XCTAssertNil(model.notice(for: shown))
+    }
+
+    func testTappingTheShownRatingClearsItUnlessThereIsAConflict() async throws {
+        let transport = FeedbackTransport([reply(snapshot(-1, 3)), reply(snapshot(-1, 3))])
+        let (model, _) = try await make(transport)
+        try model.set(value: 1, aspect: .selection, context: shown)
+        await model.synchronize()
+        XCTAssertEqual(model.record(for: shown).displayed(.selection), -1, "The other device's rating is shown")
+
+        let kept = model.record(for: shown).choice(tapping: -1, .selection)
+        try model.set(value: kept, aspect: .selection, context: shown)
+        await model.synchronize()
+        let requests = await transport.requests
+        XCTAssertEqual(requests.map(\.httpMethod), ["GET", "GET"], "Confirming it must not delete it")
+        XCTAssertEqual(model.record(for: shown).displayed(.selection), -1)
+        XCTAssertNil(model.notice(for: shown))
+
+        XCTAssertNil(model.record(for: shown).choice(tapping: -1, .selection))
+        XCTAssertEqual(model.record(for: shown).choice(tapping: 1, .selection), 1)
+    }
+
+    func testOlderUnsentRatingKeepsItsMessage() async throws {
+        try legacy(1, date: "2026-10-16")
+        let (model, _) = try await make(offline())
+        await model.refresh(context: shown)
+        XCTAssertEqual(model.notice(for: shown), PilotFeedbackNotice(
+            message: "2026-10-16: An older rating could not be matched to this article. It is kept on this device. Retry when available.",
+            canRetry: true))
+    }
+
+    func testOlderDisagreementNamesItsDatesWithoutRetry() async throws {
+        try legacy(1)
+        try legacy(-1, date: otherDate.date)
+        let (model, _) = try await make(FeedbackTransport([reply(mapping), reply(mapping)]))
+        await model.synchronize()
+        XCTAssertEqual(model.notice(for: shown), PilotFeedbackNotice(
+            message: "Older ratings disagree. They are kept on this device. Choose a rating to resolve them.", canRetry: false))
+        let unrelated = PilotFeedbackContext(date: "2026-11-01", identity: PilotContentIdentity(articleID: UUID(), briefID: UUID()))
+        let notice = try XCTUnwrap(model.notice(for: unrelated))
+        XCTAssertTrue(notice.message.contains("2026-10-18, 2026-10-19"))
+        XCTAssertFalse(notice.canRetry)
+    }
+
     func testIndependentLegacyAspectsAcrossDatesBothSynchronize() async throws {
         try legacy(1)
         let store = PilotFeedbackStore(root: root, identity: userA, user: userA)

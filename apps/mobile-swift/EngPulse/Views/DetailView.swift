@@ -92,86 +92,29 @@ struct FeedbackWidget: View {
     }
 }
 
-// MARK: - ArticleNavigation
-
-struct ArticleNavigation: View {
-    let allSummaries: [Summary]
-    let currentIndex: Int
-
-    var body: some View {
-        if allSummaries.count > 1 {
-            HStack {
-                if currentIndex > 0 {
-                    NavigationLink(value: allSummaries[currentIndex - 1]) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "chevron.left").font(.caption)
-                            Text(allSummaries[currentIndex - 1].title).font(.caption).lineLimit(1)
-                        }
-                        .foregroundColor(.onSurfaceVariant)
-                    }
-                }
-                Spacer()
-                if currentIndex < allSummaries.count - 1 {
-                    NavigationLink(value: allSummaries[currentIndex + 1]) {
-                        HStack(spacing: 4) {
-                            Text(allSummaries[currentIndex + 1].title).font(.caption).lineLimit(1)
-                            Image(systemName: "chevron.right").font(.caption)
-                        }
-                        .foregroundColor(.onSurfaceVariant)
-                    }
-                }
-            }
-            .padding(DesignTokens.cardPadding)
-        }
-    }
-}
-
 // MARK: - DetailView
 
 struct DetailView: View {
     let summary: Summary
-    let allSummaries: [Summary]
-    let currentIndex: Int
     let cacheService: CacheService?
     let feedback: PilotFeedbackModel?
 
     @EnvironmentObject private var ttsService: TTSService
     @Environment(\.openURL) private var openURL
-    @State private var fullContent: String?
-    @State private var feedbackContext: PilotFeedbackContext?
-    @State private var isLoadingContent = false
-    @State private var loadingError: String?
+    @StateObject private var reader: ReaderModel
     @State private var showInfo = false
     @State private var loadTask: Task<Void, Never>?
-    @State private var insightBrief: InsightBrief?
-    @State private var savedPosition: TimeInterval?
 
-    init(summary: Summary, allSummaries: [Summary] = [], cacheService: CacheService? = nil, feedback: PilotFeedbackModel? = nil) {
+    init(summary: Summary, cacheService: CacheService? = nil, feedback: PilotFeedbackModel? = nil) {
         self.summary = summary
-        self.allSummaries = allSummaries
-        self.currentIndex = allSummaries.firstIndex(of: summary) ?? 0
         self.cacheService = cacheService
         self.feedback = feedback
+        _reader = StateObject(wrappedValue: ReaderModel(summary: summary) {
+            try await ArticleContentLoader.loadDocument($0, cacheService: cacheService ?? CacheService())
+        })
     }
 
-    // MARK: - TTS State
-
-    private var isPlaying: Bool {
-        ttsService.state == .playing && ttsService.currentArticleUrl == summary.url
-    }
-
-    private var isPaused: Bool {
-        ttsService.state == .paused && ttsService.currentArticleUrl == summary.url
-    }
-
-    private var isLoadingTTS: Bool {
-        ttsService.state == .loading && ttsService.currentArticleUrl == summary.url
-    }
-
-    /// Another article's session is still running on this screen.
-    private var anotherArticleIsActive: Bool {
-        ttsService.state != .stopped && ttsService.currentArticleUrl != summary.url
-    }
+    private var fullContent: String? { reader.content }
 
     private var playbackChrome: PlaybackChrome? {
         PlaybackChrome.forArticle(
@@ -184,44 +127,32 @@ struct DetailView: View {
         )
     }
 
-    private var listenAccessibilityLabel: String {
-        if isLoadingTTS { return "Generating audio" }
-        if isPlaying { return "Pause audio" }
-        if isPaused { return "Resume audio" }
-        if anotherArticleIsActive { return "Play this article" }
-        return "Listen to summary"
-    }
-
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                articleHeader
-
-                if isLoadingContent {
-                    loadingSection
-                } else if let error = loadingError {
-                    errorSection(error)
-                } else if let content = fullContent {
-                    fullContentSection(content)
+            VStack(alignment: .leading, spacing: DesignTokens.sectionSpacing) {
+                switch reader.phase {
+                case .loading:
+                    DelayedProgress(text: "Loading…")
+                case .shown:
+                    if let brief = reader.brief { InsightBriefView(brief: brief, title: summary.title) }
+                case .unreadable:
+                    Text(verbatim: summary.title).briefHeadline()
+                    unreadableSection
+                case .failed(let message):
+                    Text(verbatim: summary.title).briefHeadline()
+                    errorSection(message)
                 }
 
-                if fullContent != nil {
-                    if let feedback, let feedbackContext {
-                        PilotFeedbackView(model: feedback, context: feedbackContext)
-                            .padding(.top, DesignTokens.sectionSpacing)
+                if reader.phase != .loading {
+                    if let feedback, let context = reader.feedbackContext {
+                        PilotFeedbackView(model: feedback, context: context)
                     }
-                    if PilotBuild.allowsLegacyServices {
+                    if PilotBuild.allowsLegacyServices, fullContent != nil {
                         FeedbackWidget(summaryUrl: summary.url, promptVersion: summary.promptVersion)
-                            .padding(.top, DesignTokens.sectionSpacing)
                     }
-                }
-
-                if fullContent != nil || loadingError != nil {
-                    ArticleNavigation(allSummaries: allSummaries, currentIndex: currentIndex)
-                        .padding(.top, 12)
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, DesignTokens.pagePadding)
             .padding(.top, 16)
             .padding(.bottom, 24)
             .frame(maxWidth: 720)
@@ -244,7 +175,7 @@ struct DetailView: View {
                         onToggle: {
                             ttsService.togglePauseResume()
                         },
-                        onSecondary: { toggleTTS() }
+                        onSecondary: { if let content = fullContent { ttsService.toggle(summary, content: content) } }
                     )
                 }
             }
@@ -253,8 +184,7 @@ struct DetailView: View {
         .toolbar { toolbarContent }
         .sheet(isPresented: $showInfo) { infoSheet }
         .task {
-            loadTask = Task { await loadFullContent() }
-            savedPosition = ttsService.getSavedPosition(for: summary.url)
+            loadTask = Task { await reader.load() }
             await loadTask?.value
         }
         .onDisappear {
@@ -263,137 +193,14 @@ struct DetailView: View {
         }
     }
 
-    // MARK: - Article Header
-
-    private var articleHeader: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    Label(summary.source, systemImage: "doc.text")
-                    Text(summary.displayDate, format: .dateTime.month(.abbreviated).day().year())
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Label(summary.source, systemImage: "doc.text")
-                    Text(summary.displayDate, format: .dateTime.month(.abbreviated).day().year())
-                }
-            }
-            .font(.subheadline)
-            .foregroundStyle(Color.onSurfaceVariant)
-
-            // Legacy Markdown already supplies its own headline. Structured
-            // briefs contain sections only, so give them an article heading.
-            if summary.isInsightBrief || fullContent == nil {
-                Text(summary.title)
-                    .font(.system(.largeTitle, design: .serif, weight: .bold))
-                    .foregroundStyle(Color.onSurface)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-            }
-
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 16) { articleActions }
-                VStack(alignment: .leading, spacing: 8) { articleActions }
-            }
-            .padding(.bottom, 8)
-        }
-    }
-
-    @ViewBuilder
-    private var articleActions: some View {
-        Button(action: toggleTTS) {
-            Label(isLoadingTTS ? "Preparing audio…" : (isPlaying ? "Pause" : (isPaused ? "Resume" : (anotherArticleIsActive ? "Play this article" : "Listen"))),
-                  systemImage: isPlaying ? "pause.fill" : "headphones")
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 16)
-                .frame(minHeight: 44)
-                .background(Color.accentColor.opacity(0.1), in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(Color.accentColor)
-        .disabled(fullContent == nil || isLoadingTTS)
-        .opacity(fullContent == nil ? 0.5 : 1)
-        .accessibilityLabel(listenAccessibilityLabel)
-
-        if let originalUrl = summary.originalUrl, let url = URL(string: originalUrl) {
-            Link(destination: url) {
-                Label("Read original", systemImage: "arrow.up.right")
-                    .font(.subheadline)
-                    .frame(minHeight: 44)
-            }
-        }
-    }
-
-    // MARK: - Content Loading
-
-    private func setContent(_ content: String) {
-        fullContent = content
-        if summary.isInsightBrief, let brief = InsightBrief.decode(from: content) {
-            insightBrief = brief
-        }
-    }
-
-    private func loadFullContent() async {
-        loadingError = nil
-        let cache = cacheService ?? CacheService()
-
-        if fullContent == nil { isLoadingContent = true }
-        defer { isLoadingContent = false }
-
-        do {
-            let document = try await ArticleContentLoader.loadDocument(summary, cacheService: cache)
-            guard !Task.isCancelled else { return }
-            feedbackContext = document.feedbackContext(date: summary.date)
-            setContent(document.content)
-        } catch {
-            guard !Task.isCancelled, fullContent == nil else { return }
-            if let error = error as? URLError, error.code == .timedOut {
-                loadingError = "Request timed out. Please try again."
-            } else if let error = error as? ArticleContentLoader.LoadError {
-                loadingError = error.localizedDescription
-            } else {
-                loadingError = "Unable to load content. Check your connection."
-            }
-        }
-    }
-
-    private func toggleTTS() {
-        guard let content = fullContent else { return }
-        // Passed as an autoclosure — the speech text (and its JSON decode for
-        // insight briefs) is only built when playback actually starts, not on
-        // pause/resume taps.
-        ttsService.togglePlayPause(
-            SpeechTextBuilder.speechText(for: summary, content: content),
-            articleUrl: summary.url,
-            articleTitle: summary.title
-        )
-        // Starting playback consumes the persisted resume position, so drop the
-        // cached offer — otherwise a stale "Resume m:ss" reappears after finish.
-        savedPosition = nil
-    }
-
     // MARK: - Sections
 
-    private func fullContentSection(_ content: String) -> some View {
-        Group {
-            if let brief = insightBrief {
-                InsightBriefView(brief: brief)
-            } else if summary.isInsightBrief {
-                // V3 article but JSON decode failed — show a fallback
-                VStack(spacing: 12) {
-                    Image(systemName: "doc.text.magnifyingglass")
-                        .font(.largeTitle)
-                        .foregroundColor(.onSurfaceVariant)
-                    Text("Unable to parse this brief")
-                        .font(.subheadline)
-                        .foregroundColor(.onSurfaceVariant)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 24)
-            } else {
-                MarkdownContentView(content: content)
-                    .padding(.top, 4)
-            }
-        }
+    private var unreadableSection: some View {
+        Label("Unable to parse this brief", systemImage: "doc.text.magnifyingglass")
+            .font(.subheadline)
+            .foregroundStyle(Color.onSurfaceVariant)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 24)
     }
 
     private var infoSheet: some View {
@@ -439,20 +246,6 @@ struct DetailView: View {
         .presentationDetents([.medium, .large])
     }
 
-    private var loadingSection: some View {
-        VStack(spacing: 12) {
-            ProgressView()
-                .scaleEffect(1.2)
-                .accessibilityLabel("Loading")
-            Text("Loading full summary...")
-                .font(.subheadline)
-                .foregroundColor(.onSurfaceVariant)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 32)
-        .accessibilityElement(children: .combine)
-    }
-
     private func errorSection(_ error: String) -> some View {
         VStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle")
@@ -468,7 +261,7 @@ struct DetailView: View {
                 .multilineTextAlignment(.center)
             Button {
                 loadTask?.cancel()
-                loadTask = Task { await loadFullContent() }
+                loadTask = Task { await reader.load() }
             } label: {
                 Label("Try Again", systemImage: "arrow.clockwise")
             }
@@ -484,40 +277,32 @@ struct DetailView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .navigationBarTrailing) {
-            HStack(spacing: 0) {
-                if let pos = savedPosition, (ttsService.state == .stopped || ttsService.currentArticleUrl != summary.url) {
-                    Button {
-                        toggleTTS()
-                    } label: {
-                        Text("Resume \(pos.mmss)")
-                            .font(.caption2)
-                            .fontWeight(.medium)
-                            .foregroundColor(.accentColor)
-                    }
+        ToolbarItem(placement: .principal) {
+            Text("\(summary.source) · \(summary.displayDate.formatted(.dateTime.day().month(.abbreviated)))")
+                .font(.footnote)
+                .foregroundStyle(Color.onSurfaceVariant)
+                .lineLimit(1)
+        }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            ListenButton(summary: summary, content: fullContent)
+            Menu {
+                Button("Info", systemImage: "info.circle") { showInfo = true }
+                if let url = summary.originalUrl.flatMap(URL.init(string:)) {
+                    ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+                    Button("Open original", systemImage: "arrow.up.right") { openURL(url) }
                 }
-
-                Button { showInfo = true } label: {
-                    Image(systemName: "info.circle")
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-                .accessibilityLabel("Article info")
-
-                if let originalUrl = summary.originalUrl, let url = URL(string: originalUrl) {
-                    ShareLink(item: url) {
-                        Image(systemName: "square.and.arrow.up")
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
-                    .accessibilityLabel("Share article")
-                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .barButtonArea()
             }
+            .accessibilityLabel("More")
         }
     }
 }
 
 #Preview {
     NavigationStack {
-        DetailView(summary: .preview, allSummaries: Summary.previewList)
+        DetailView(summary: .preview)
     }
     .environmentObject(TTSService())
 }

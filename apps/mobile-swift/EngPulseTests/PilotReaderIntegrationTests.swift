@@ -1,5 +1,6 @@
 import XCTest
 import Combine
+import SwiftUI
 @testable import EngPulse
 
 final class PilotReaderIntegrationTests: XCTestCase {
@@ -63,6 +64,30 @@ final class PilotReaderIntegrationTests: XCTestCase {
         XCTAssertThrowsError(try context.feedback.set(value: 1, aspect: .brief, context: view.context))
         let stillReadable = try await ArticleContentLoader.load(summary, cacheService: context.appState.cacheService)
         XCTAssertEqual(stillReadable, raw)
+        context.invalidate()
+    }
+
+    func testEachRatingWordSavesItsOwnMeaning() {
+        XCTAssertEqual(PilotFeedbackAspect.selection.choices.map(\.word), ["Useful", "Not useful"])
+        XCTAssertEqual(PilotFeedbackAspect.brief.choices.map(\.word), ["Good", "Poor"])
+        for aspect in PilotFeedbackAspect.allCases { XCTAssertEqual(aspect.choices.map(\.value), [1, -1]) }
+    }
+
+    @MainActor
+    func testRatingsTakeTwoLinesOnTheNarrowestPhoneAndStayStillWhenChosen() async throws {
+        let context = try await context(root: root())
+        let shown = PilotFeedbackContext(date: "2026-12-30", identity: PilotContentIdentity(articleID: UUID(), briefID: UUID()))
+        func size(_ text: DynamicTypeSize) -> CGSize {
+            let view = PilotFeedbackView(model: context.feedback, context: shown).dynamicTypeSize(text)
+            let width = 375 - 2 * DesignTokens.pagePadding
+            return UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: width, height: 2000))
+        }
+        let before = size(.large)
+        XCTAssertEqual(before.height, 88, accuracy: 1)
+        XCTAssertGreaterThan(size(.accessibility5).height, 176, "Large text gets a line for each word")
+        try context.feedback.set(value: -1, aspect: .selection, context: shown)
+        XCTAssertEqual(context.feedback.record(for: shown).displayed(.selection), -1)
+        XCTAssertEqual(size(.large), before, "A chosen word is bold but must not push the others")
         context.invalidate()
     }
 
