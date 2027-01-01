@@ -244,7 +244,7 @@ struct DetailView: View {
             Menu {
                 Button("Info", systemImage: "info.circle") { showInfo = true }
                 if let url = summary.originalUrl.flatMap(URL.init(string:)) {
-                    ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
+                    ShareLink(item: url) { Label("Share original", systemImage: "square.and.arrow.up") }
                     Button("Open original", systemImage: "arrow.up.right") { openURL(url) }
                 }
             } label: {
