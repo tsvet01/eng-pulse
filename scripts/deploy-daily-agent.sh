@@ -49,4 +49,4 @@ gcloud run jobs deploy se-daily-agent-job \
   --region "$REGION" --project "$PROJECT_ID" \
   --set-secrets "$secrets" \
   --remove-env-vars="$env_removals" --update-env-vars="$env_updates" \
-  --task-timeout 10m
+  --task-timeout 20m

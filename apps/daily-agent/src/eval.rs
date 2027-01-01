@@ -122,6 +122,7 @@ mod tests {
             prompt_version: prompt_version.map(|s| s.to_string()),
             eval_score: None,
             format: Some("insight-brief-v3".to_string()),
+            audio: None,
         }
     }
 
