@@ -1,0 +1,26 @@
+[
+  {
+    "payload": {
+      "deep_dive": "## What changed\n\nThe **new** cache keeps _hot_ keys in `L1`. Block 192.0.2.10 first.\n\n```rust\nlet x = 1;\n```\n\n- See [the docs](https://example.com/a)\n* Second item\n1. Numbered\n\n> A quote with <b>HTML</b>\n\n---\n\n![chart](https://example.com/c.png)\n\nIt ends  here — “done”.",
+      "key_idea": "One clear sentence.",
+      "what_to_change": "One concrete action.",
+      "why_it_matters": "Why the **reader** cares."
+    },
+    "text": "One clear sentence.\n\nWhy the reader cares.\n\nOne concrete action.\n\nWhat changed\n\nThe new cache keeps hot keys in L1. Block 192.0.2.10 first.\nSee the docs\nSecond item\nNumbered\nA quote with HTML\n\nIt ends here — “done”."
+  },
+  {
+    "payload": {
+      "deep_dive": "Plain text.",
+      "key_idea": "One clear sentence.",
+      "what_to_change": null,
+      "why_it_matters": "Why the reader cares."
+    },
+    "text": "One clear sentence.\n\nWhy the reader cares.\n\nPlain text."
+  },
+  {
+    "payload": {
+      "deep_dive": "## Deep dive\n\nMinimal body."
+    },
+    "text": "Deep dive\n\nMinimal body."
+  }
+]
