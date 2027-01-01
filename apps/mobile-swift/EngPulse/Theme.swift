@@ -29,12 +29,7 @@ extension Color {
 extension Color {
     enum Dark {
         static let surface = Color(hex: 0x0B1326)
-        static let surfaceContainerLow = Color(hex: 0x131B2E)
         static let surfaceContainer = Color(hex: 0x171F33)
-        static let surfaceContainerHigh = Color(hex: 0x222A3D)
-        static let surfaceContainerHighest = Color(hex: 0x2D3548)
-        static let primary = Color(hex: 0xBDC2FF)
-        static let primaryContainer = Color(hex: 0x818CF8)
         static let onPrimary = Color(hex: 0x0B1326)
         static let onSurface = Color(hex: 0xDAE2FD)
         static let onSurfaceVariant = Color(hex: 0x8B92A8)
@@ -47,12 +42,7 @@ extension Color {
 extension Color {
     enum Light {
         static let surface = Color(hex: 0xF5F6FA)
-        static let surfaceContainerLow = Color(hex: 0xFFFFFF)
-        static let surfaceContainer = Color(hex: 0xF0F1F7)
         static let surfaceContainerHigh = Color(hex: 0xE6E7F0)
-        static let surfaceContainerHighest = Color(hex: 0xDCDDE8)
-        static let primary = Color(hex: 0x4F52D4)
-        static let primaryContainer = Color(hex: 0x818CF8)
         static let onPrimary = Color(hex: 0xFFFFFF)
         static let onSurface = Color(hex: 0x1A1C2E)
         static let onSurfaceVariant = Color(hex: 0x5C607A)
@@ -64,22 +54,42 @@ extension Color {
 // MARK: - Resolved adaptive tokens (use these in views)
 extension Color {
     static var surface: Color { adaptive(dark: Dark.surface, light: Light.surface) }
-    static var containerLow: Color { adaptive(dark: Dark.surfaceContainerLow, light: Light.surfaceContainerLow) }
-    static var container: Color { adaptive(dark: Dark.surfaceContainer, light: Light.surfaceContainer) }
     /// A soft box on the page. The light theme needs the darker shade to be visible.
     static var panel: Color { adaptive(dark: Dark.surfaceContainer, light: Light.surfaceContainerHigh) }
-    static var containerHighest: Color { adaptive(dark: Dark.surfaceContainerHighest, light: Light.surfaceContainerHighest) }
     static var onSurface: Color { adaptive(dark: Dark.onSurface, light: Light.onSurface) }
     static var onSurfaceVariant: Color { adaptive(dark: Dark.onSurfaceVariant, light: Light.onSurfaceVariant) }
     static var outlineVariant: Color { adaptive(dark: Dark.outlineVariant, light: Light.outlineVariant) }
+    static var onAccent: Color { adaptive(dark: Dark.onPrimary, light: Light.onPrimary) }
     static var tertiaryAccent: Color { adaptive(dark: Dark.tertiary, light: Light.tertiary) }
+}
+
+// MARK: - Text styles
+/// Every text style in the app: one font in three sizes, and a fixed-width one for code.
+enum TextStyle {
+    case title, heading, body, small, code
+
+    var font: Font {
+        switch self {
+        case .title: .title3.weight(.semibold)
+        case .heading: .body.weight(.semibold)
+        case .body: .body
+        case .small: .footnote
+        case .code: .footnote.monospaced()
+        }
+    }
+}
+
+extension View {
+    /// Small text is grey unless a colour is given.
+    func textStyle(_ style: TextStyle, _ color: Color? = nil) -> some View {
+        font(style.font).foregroundStyle(color ?? (style == .small ? .onSurfaceVariant : .onSurface))
+    }
 }
 
 // MARK: - Layout constants
 enum DesignTokens {
-    static let cardRadius: CGFloat = 20
-    static let pillRadius: CGFloat = 20
-    static let cardPadding: CGFloat = 20
+    static let cornerRadius: CGFloat = 16
+    static let lineSpacing: CGFloat = 5
     static let sectionSpacing: CGFloat = 24
     static let pagePadding: CGFloat = 24
 }

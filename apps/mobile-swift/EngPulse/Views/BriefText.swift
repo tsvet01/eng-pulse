@@ -13,6 +13,10 @@ enum BriefText {
         var result = parsed
         for run in parsed.runs {
             if let link = run.link, !keepsLink(link) { result[run.range].link = nil }
+            // Names of code stay in the font of the sentence. Only code blocks are fixed-width.
+            if let intent = run.inlinePresentationIntent, intent.contains(.code) {
+                result[run.range].inlinePresentationIntent = intent.subtracting(.code)
+            }
         }
         return result
     }

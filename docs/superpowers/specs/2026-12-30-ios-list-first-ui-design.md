@@ -31,6 +31,24 @@ It fails if a missed brief is hard to spot, if audio recovery gets worse, or if 
 
 Anton ruled out C by choosing the list. B over A is Claude's proposal: it keeps the reader recommended with C, and Anton can still ask for A's feed.
 
+## Look
+
+One set of styles on every screen, named in `Theme.swift`. Anton asked on 1 January for as few fonts and styles as possible.
+
+| Style | Size | Used for |
+|---|---|---|
+| Title | 20, semibold | The key idea |
+| Heading | 17, semibold | Headings, the main button, a chosen word |
+| Body | 17 | Article text, list titles, settings, buttons |
+| Small | 13, grey | Labels, dates, hints |
+| Code | 13, fixed-width | Code blocks |
+
+- One font, the iPhone's own. Sizes follow the text size set on the iPhone.
+- Settings and "Your interests" follow the reader: a small grey label, then plain rows. No cards or icon tiles.
+- Technical depth is chosen like a rating: the chosen word is bold and coloured.
+- One message layout for errors and empty screens, one filled button, one corner radius.
+- `TextStyleTests` fails when a screen sets its own font, weight or colour.
+
 ## List
 
 - Top bar: search and settings. The logo, app name and article count go.
@@ -52,11 +70,11 @@ Anton ruled out C by choosing the list. B over A is Claude's proposal: it keeps 
 ## Reader
 
 - Top bar: back · "Openwall · 30 Dec" · headphones · ••• (Info, Share, Open original).
-- Order: "Key idea" (large serif), "Why it matters", "What to change", "Deep dive". Each has a small label, which is its VoiceOver heading.
+- Order: "Key idea" (large), "Why it matters", "What to change", "Deep dive". Each has a small label, which is its VoiceOver heading.
 - Each section has a small grey heading on its own line, also a VoiceOver heading. An empty section has no heading. No boxes, icons, coloured labels or capitals.
 - Tried on Anton's phone on 31 December and dropped: run-in bold leads (they look the same as the deep dive's own bold phrases) and a soft box around "What to change".
 - If the key idea is empty, show the article title there, without a label.
-- "What to change" renders inline Markdown. Today it shows raw backticks.
+- "What to change" renders inline Markdown. Today it shows raw backticks. Names of code inside a sentence use the font of the sentence; only code blocks are fixed-width.
 - End: only the two ratings. The original article is in the ••• menu, so there is no link, repeated title or next brief here.
 - Ratings: words, not thumbs, as a small table: "Article: Useful / Not useful" and "Summary: Good / Poor". Large text gives each word its own line. Both stay: they are stored separately, and the [personal brief design](2026-10-18-personal-daily-brief-design.md) plans to learn different things from each. The chosen word is bold and coloured; tapping it again clears it. Words are dimmed while ratings sync.
 - Rating messages appear only when something needs attention: a rating not sent yet after a failed sync (with Retry), a conflict (choose again), or a rating that could not be saved. A failed refresh with nothing unsent stays silent, so reading offline shows no error. Messages about older unsent ratings stay as they are.

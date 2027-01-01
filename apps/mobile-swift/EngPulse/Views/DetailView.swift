@@ -26,15 +26,11 @@ struct FeedbackWidget: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Was this useful?")
-                .font(.headline)
-                .foregroundStyle(Color.onSurface)
+                .textStyle(.heading)
                 .padding(.bottom, 4)
             feedbackRow(label: "Article Pick", current: selectionFeedback) { type in rate(aspect: "selection", type: type) }
             feedbackRow(label: "Summary Quality", current: summaryFeedback) { type in rate(aspect: "summary", type: type) }
         }
-        .padding(DesignTokens.cardPadding)
-        .background(Color.container)
-        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.cardRadius))
     }
 
     @ViewBuilder
@@ -44,15 +40,12 @@ struct FeedbackWidget: View {
             : AnyLayout(HStackLayout())
         layout {
             Text(label)
-                .font(.subheadline)
-                .fontWeight(.medium)
-                .foregroundColor(.onSurface)
+                .textStyle(.body)
             if !dynamicTypeSize.isAccessibilitySize { Spacer() }
             HStack(spacing: 12) {
                 Button { onRate("up") } label: {
                     Image(systemName: current == "up" ? "hand.thumbsup.fill" : "hand.thumbsup")
-                        .font(.title3)
-                        .foregroundColor(current == "up" ? .accentColor : .onSurfaceVariant)
+                        .textStyle(.title, current == "up" ? .accentColor : .onSurfaceVariant)
                         .frame(minWidth: 44, minHeight: 44)
                         .background(current == "up" ? Color.accentColor.opacity(0.1) : Color.clear, in: Circle())
                 }
@@ -61,8 +54,7 @@ struct FeedbackWidget: View {
                 .accessibilityAddTraits(current == "up" ? [.isSelected] : [])
                 Button { onRate("down") } label: {
                     Image(systemName: current == "down" ? "hand.thumbsdown.fill" : "hand.thumbsdown")
-                        .font(.title3)
-                        .foregroundColor(current == "down" ? .accentColor : .onSurfaceVariant)
+                        .textStyle(.title, current == "down" ? .accentColor : .onSurfaceVariant)
                         .frame(minWidth: 44, minHeight: 44)
                         .background(current == "down" ? Color.accentColor.opacity(0.1) : Color.clear, in: Circle())
                 }
@@ -138,10 +130,13 @@ struct DetailView: View {
                     if let brief = reader.brief { InsightBriefView(brief: brief, title: summary.title) }
                 case .unreadable:
                     Text(verbatim: summary.title).briefHeadline()
-                    unreadableSection
+                    MessageView(title: "Unable to parse this brief")
                 case .failed(let message):
                     Text(verbatim: summary.title).briefHeadline()
-                    errorSection(message)
+                    MessageView(title: "Unable to load summary", message: message) {
+                        loadTask?.cancel()
+                        loadTask = Task { await reader.load() }
+                    }
                 }
 
                 if reader.phase != .loading {
@@ -196,14 +191,6 @@ struct DetailView: View {
 
     // MARK: - Sections
 
-    private var unreadableSection: some View {
-        Label("Unable to parse this brief", systemImage: "doc.text.magnifyingglass")
-            .font(.subheadline)
-            .foregroundStyle(Color.onSurfaceVariant)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 24)
-    }
-
     private var infoSheet: some View {
         NavigationStack {
             List {
@@ -216,13 +203,7 @@ struct DetailView: View {
                         LabeledContent("Selected by", value: selectedBy)
                     }
                     if let score = summary.evalScore {
-                        let displayScore = max(score * 5, 1.0)
-                        Label(
-                            String(format: "%.1f/5", displayScore),
-                            systemImage: "star.fill"
-                        )
-                        .font(.caption)
-                        .foregroundColor(.onSurfaceVariant)
+                        LabeledContent("Score", value: String(format: "%.1f/5", max(score * 5, 1.0)))
                     }
                 }
 
@@ -231,7 +212,7 @@ struct DetailView: View {
                         Button {
                             openURL(url)
                         } label: {
-                            Label("See Original", systemImage: "arrow.up.right.square")
+                            Label("Open original", systemImage: "arrow.up.right")
                         }
                     }
                 }
@@ -247,41 +228,13 @@ struct DetailView: View {
         .presentationDetents([.medium, .large])
     }
 
-    private func errorSection(_ error: String) -> some View {
-        VStack(spacing: 12) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.largeTitle)
-                .foregroundColor(.orange)
-                .accessibilityHidden(true)
-            Text("Unable to load summary")
-                .font(.subheadline)
-                .fontWeight(.medium)
-            Text(error)
-                .font(.caption)
-                .foregroundColor(.onSurfaceVariant)
-                .multilineTextAlignment(.center)
-            Button {
-                loadTask?.cancel()
-                loadTask = Task { await reader.load() }
-            } label: {
-                Label("Try Again", systemImage: "arrow.clockwise")
-            }
-            .buttonStyle(.bordered)
-            .padding(.top, 4)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 24)
-        .accessibilityElement(children: .combine)
-    }
-
     // MARK: - Toolbar
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItem(placement: .principal) {
             Text("\(summary.source) · \(summary.displayDate.formatted(.dateTime.day().month(.abbreviated)))")
-                .font(.footnote)
-                .foregroundStyle(Color.onSurfaceVariant)
+                .textStyle(.small)
                 .lineLimit(1)
         }
         ToolbarItemGroup(placement: .topBarTrailing) {

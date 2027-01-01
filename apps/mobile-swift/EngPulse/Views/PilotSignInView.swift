@@ -18,8 +18,7 @@ struct PilotEntryView: View {
             } else if let model {
                 PilotSignInView(model: model)
             } else {
-                ContentUnavailableView("Sign-in unavailable", systemImage: "person.crop.circle.badge.exclamationmark",
-                    description: Text("This build needs its pilot sign-in settings before you can continue."))
+                MessageView(title: "Sign-in unavailable", message: "This build needs its pilot sign-in settings before you can continue.")
             }
         }
         .task { await model?.restore() }
@@ -52,7 +51,7 @@ private struct PilotSignInView: View {
                 ZStack {
                     Color.surface.ignoresSafeArea()
                     if model.phase == .restoring, let message = model.errorMessage, !model.isBusy {
-                        ErrorView(message: message) { Task { await model.restore() } }
+                        MessageView(title: "Something went wrong", message: message) { Task { await model.restore() } }
                     } else if showsRestoreProgress {
                         ProgressView().accessibilityLabel("Opening Eng Pulse")
                     }
@@ -73,8 +72,8 @@ private struct PilotSignInView: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Eng Pulse pilot").font(.title2.bold())
-                    Text("Your daily engineering brief, with your own account.").foregroundStyle(.secondary)
+                    Text("Eng Pulse pilot").textStyle(.title)
+                    Text("Your daily engineering brief, with your own account.").foregroundStyle(Color.onSurfaceVariant)
                 }
                 switch model.phase {
                 case .restoring, .admitted: EmptyView()
@@ -101,7 +100,7 @@ private struct PilotSignInView: View {
                     }
                 }
                 if let message = model.errorMessage {
-                    Section { Text(message).foregroundStyle(.red).accessibilityIdentifier("pilot.error") }
+                    Section { Text(message).foregroundStyle(Color.tertiaryAccent).accessibilityIdentifier("pilot.error") }
                 }
                 if model.isBusy { Section { ProgressView("Connecting…") } }
                 if model.phase != .signedOut {
@@ -118,6 +117,7 @@ private struct PilotSignInView: View {
                 Section { Link("Privacy policy", destination: PilotConfiguration.privacyPolicy) }
             }
             .navigationTitle("Eng Pulse")
+            .navigationBarTitleDisplayMode(.inline)
         }
         .onChange(of: model.phase) { _, phase in
             if phase != .signedOut { code = ""; invite = ""; appleNonce = nil }
@@ -149,12 +149,12 @@ private struct PilotSignInView: View {
                     .disabled(!email.contains("@") || model.isBusy)
             }
             Text("An invitation is required to join. Use the same sign-in method each time.")
-                .font(.footnote).foregroundStyle(.secondary)
+                .textStyle(.small)
         }
     }
 
     private func accountLabel(_ session: PilotSession) -> some View {
-        Text(session.identity.email ?? "Signed in with Apple").foregroundStyle(.secondary)
+        Text(session.identity.email ?? "Signed in with Apple").foregroundStyle(Color.onSurfaceVariant)
     }
 
     private func prepareApple(_ request: ASAuthorizationAppleIDRequest) {

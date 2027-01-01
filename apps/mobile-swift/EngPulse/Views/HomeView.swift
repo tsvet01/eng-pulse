@@ -16,11 +16,11 @@ struct HomeViewContent: View {
             } else if summariesStore.isLoading {
                 DelayedProgress(text: "Loading…")
             } else if let error = summariesStore.errorMessage {
-                ErrorView(message: error) {
+                MessageView(title: "Something went wrong", message: error) {
                     Task { await summariesStore.refreshSummaries() }
                 }
             } else {
-                EmptyStateView()
+                MessageView(title: "No summaries yet", message: "Check back later for the latest engineering insights.")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -91,12 +91,11 @@ struct HomeViewContent: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if let status {
                     Text(status)
-                        .font(.subheadline)
-                        .foregroundStyle(Color.onSurfaceVariant)
+                        .textStyle(.small)
                         .padding(.bottom, 16)
                 }
                 if briefs.isEmpty {
-                    ContentUnavailableView.search(text: query)
+                    MessageView(title: "No results", message: "Nothing matches “\(query)”.")
                 }
                 ForEach(briefs) { brief in
                     BriefRow(summary: brief, isUnread: unread.contains(brief.date))
@@ -121,7 +120,7 @@ struct HomeViewContent: View {
             .onAppear { isFieldFocused = query.isEmpty }
             .padding(.horizontal, 16)
             .frame(minHeight: 44)
-            .background(Color.panel, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(Color.panel, in: RoundedRectangle(cornerRadius: DesignTokens.cornerRadius))
             .frame(maxWidth: 720 - 2 * DesignTokens.pagePadding)
             .padding(.horizontal, DesignTokens.pagePadding)
             .padding(.vertical, 8)
@@ -164,14 +163,12 @@ private struct BriefRow: View {
         NavigationLink(value: summary) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: summary.title)
-                    .font(.system(.title3, design: .serif))
-                    .foregroundStyle(Color.onSurface)
+                    .textStyle(.body)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .overlay(alignment: .topLeading) { if isUnread { unreadDot } }
                 Text(verbatim: BriefList.detail(summary))
-                    .font(.footnote)
-                    .foregroundStyle(Color.onSurfaceVariant)
+                    .textStyle(.small)
             }
             .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -184,64 +181,12 @@ private struct BriefRow: View {
     /// Sits in the page margin beside the first line, so titles stay lined up. The hidden letter gives the line's height.
     private var unreadDot: some View {
         Text(verbatim: "X")
-            .font(.system(.title3, design: .serif))
+            .textStyle(.body)
             .hidden()
             .frame(width: 8)
             .overlay { Circle().fill(.blue).frame(width: 8, height: 8) }
             .offset(x: -16)
             .accessibilityHidden(true)
-    }
-}
-
-// MARK: - Error View
-struct ErrorView: View {
-    let message: String
-    let retryAction: () -> Void
-
-    var body: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 48))
-                .foregroundColor(.orange)
-                .accessibilityHidden(true)
-
-            Text("Something went wrong")
-                .font(.headline)
-
-            Text(message)
-                .font(.subheadline)
-                .foregroundColor(.onSurfaceVariant)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal)
-
-            Button("Try Again", action: retryAction)
-                .buttonStyle(.borderedProminent)
-                .accessibilityHint("Attempts to reload the summaries")
-        }
-        .accessibilityElement(children: .contain)
-    }
-}
-
-// MARK: - Empty State View
-struct EmptyStateView: View {
-    var body: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "newspaper")
-                .font(.system(size: 48))
-                .foregroundColor(.onSurfaceVariant)
-                .accessibilityHidden(true)
-
-            Text("No summaries yet")
-                .font(.headline)
-
-            Text("Check back later for the latest engineering insights.")
-                .font(.subheadline)
-                .foregroundColor(.onSurfaceVariant)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("No summaries yet. Check back later for the latest engineering insights.")
     }
 }
 
