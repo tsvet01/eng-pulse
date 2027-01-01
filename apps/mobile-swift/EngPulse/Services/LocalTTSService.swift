@@ -34,13 +34,12 @@ class LocalTTSService: NSObject, ObservableObject {
 
     // MARK: - Playback Control
 
-    func speak(text: String, rate: Double, pitch: Double) {
+    func speak(text: String, rate: Double) {
         synthesizer.stopSpeaking(at: .immediate)
         ensureAudioSession()
 
         let utterance = AVSpeechUtterance(string: text)
         utterance.rate = Float(rate)
-        utterance.pitchMultiplier = Float(pitch)
         utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
 
         currentTextLength = text.count

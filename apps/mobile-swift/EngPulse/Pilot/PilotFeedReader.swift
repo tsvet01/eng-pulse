@@ -27,8 +27,9 @@ struct PilotBriefSummary: Codable, Equatable, Sendable {
     let snippet: String
     let model: String?
     let evalScore: Double?
+    var audio: BriefAudio? = nil
     enum CodingKeys: String, CodingKey {
-        case date, snippet, model
+        case date, snippet, model, audio
         case title = "article_title", articleURL = "article_url", evalScore = "eval_score"
     }
 }

@@ -56,13 +56,17 @@ class AudioPlayerService: NSObject, ObservableObject {
 
     // MARK: - Playback Control
 
-    func play(from url: URL) throws {
+    func play(from url: URL, rate: Double = 1) throws {
         stop()
         let sessionError = prepareSession()
         // Keep file/decoder errors distinct from unavailable audio output so a
         // playlist can skip an invalid article instead of stopping every item.
         let player = try AVAudioPlayer(contentsOf: url)
         player.delegate = self
+        if rate != 1 {
+            player.enableRate = true
+            player.rate = Float(rate)
+        }
         guard player.prepareToPlay(), player.play() else {
             throw PlaybackError.unavailable(code: sessionError)
         }
@@ -96,6 +100,8 @@ class AudioPlayerService: NSObject, ObservableObject {
         progress = 0.0
         duration = 0.0
     }
+
+    var rate: Double { Double(audioPlayer?.rate ?? 1) }
 
     var currentTime: TimeInterval {
         audioPlayer?.currentTime ?? 0
