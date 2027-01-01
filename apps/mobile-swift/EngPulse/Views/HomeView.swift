@@ -28,6 +28,7 @@ struct HomeViewContent: View {
         .navigationDestination(for: Summary.self) { summary in
             DetailView(
                 summary: summary,
+                saved: summariesStore.savedContent(for: summary),
                 cacheService: summariesStore.cacheService,
                 feedback: summariesStore.pilotFeedback,
                 onShown: { summariesStore.markRead(summary) }
@@ -98,7 +99,9 @@ struct HomeViewContent: View {
                     MessageView(title: "No results", message: "Nothing matches “\(query)”.")
                 }
                 ForEach(briefs) { brief in
-                    BriefRow(summary: brief, isUnread: unread.contains(brief.date))
+                    BriefRow(summary: brief, isUnread: unread.contains(brief.date)) {
+                        if navigationPath.isEmpty { $navigationPath.open(brief) } // A double tap opens it once.
+                    }
                 }
             }
             .padding(.horizontal, DesignTokens.pagePadding)
@@ -150,7 +153,7 @@ struct HomeViewContent: View {
 
     private func openNowPlaying() {
         guard let summary = playingSummary else { return }
-        navigationPath.append(summary)
+        $navigationPath.open(summary)
     }
 }
 
@@ -158,6 +161,7 @@ struct HomeViewContent: View {
 struct BriefRow: View {
     let summary: Summary
     let isUnread: Bool
+    let open: () -> Void
     @Environment(\.dynamicTypeSize) private var textSize
 
     /// Two lines keep the rows even. Larger text fits fewer words on a line, so it gets more lines.
@@ -167,7 +171,7 @@ struct BriefRow: View {
     }
 
     var body: some View {
-        NavigationLink(value: summary) {
+        Button(action: open) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: summary.title)
                     .textStyle(.body)
@@ -195,6 +199,15 @@ struct BriefRow: View {
             .overlay { Circle().fill(.blue).frame(width: 8, height: 8) }
             .offset(x: -16)
             .accessibilityHidden(true)
+    }
+}
+
+extension Binding where Value == NavigationPath {
+    /// Shows a brief at once. The standard slide takes half a second, much longer than getting the text.
+    func open(_ summary: Summary) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { wrappedValue.append(summary) }
     }
 }
 

@@ -62,6 +62,21 @@ final class PilotReaderTests: XCTestCase {
         XCTAssertTrue(requests.isEmpty, "Offline cached reads must not request current identities")
     }
 
+    func testOpenedBriefStaysInMemoryUntilTheCacheOrAccessGoes() async throws {
+        let (api, _) = try api(RecordingTransport([.ok(briefJSON)]))
+        let reader = PilotFeedReader(api: api, session: try await session(api), store: store())
+        XCTAssertNil(reader.opened(date: "2026-10-17"))
+        let first = try await reader.document(date: "2026-10-17")
+        XCTAssertEqual(reader.opened(date: "2026-10-17"), first)
+        try await reader.clearCache()
+        XCTAssertNil(reader.opened(date: "2026-10-17"))
+        try await reader.store.save(first, date: "2026-10-17")
+        _ = try await reader.document(date: "2026-10-17")
+        XCTAssertEqual(reader.opened(date: "2026-10-17"), first, "A brief read from disk stays too")
+        reader.invalidate()
+        XCTAssertNil(reader.opened(date: "2026-10-17"))
+    }
+
     func testPartialOrMalformedNetworkIdentityNeverPairsWithPayload() async throws {
         for suffix in [",\"article_id\":\"44444444-4444-4444-4444-444444444444\"}", ",\"article_id\":\"invalid\",\"brief_id\":\"55555555-5555-5555-5555-555555555555\"}"] {
             let transport = RecordingTransport([.ok(String(briefJSON.dropLast()) + suffix)])

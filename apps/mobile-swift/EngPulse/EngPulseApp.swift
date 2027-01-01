@@ -154,6 +154,7 @@ class AppState: ObservableObject {
     let cacheService: CacheService
     let pilotFeedback: PilotFeedbackModel?
     private var activeLoad: Task<Void, Never>?
+    private var download: Task<Void, Never>?
     private let pilotReader: PilotFeedReader?
     private let readStore: PilotReadStore?
     private let scope: String?
@@ -237,7 +238,7 @@ class AppState: ObservableObject {
             summaries = result.items.map(pilotSummary)
             isOffline = result.offline
             didRefreshFail = false
-            prefetchArticles(Array(summaries.prefix(5)))
+            downloadNewest(reader)
         } catch {
             guard isActive, !Task.isCancelled else { return }
             isOffline = false
@@ -258,6 +259,8 @@ class AppState: ObservableObject {
         isActive = false
         activeLoad?.cancel()
         activeLoad = nil
+        download?.cancel()
+        download = nil
         summaries = []
         isLoading = false
         isOffline = false
@@ -265,6 +268,9 @@ class AppState: ObservableObject {
         readDates = []
         errorMessage = nil
     }
+
+    /// The text of a brief that can be shown at once.
+    func savedContent(for summary: Summary) -> PilotBriefContent? { pilotReader?.opened(date: summary.date) }
 
     func isRead(_ summary: Summary) -> Bool { readDates.contains(summary.date) }
 
@@ -291,6 +297,16 @@ class AppState: ObservableObject {
             return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
         }
         return await cacheService.formattedCacheSize()
+    }
+
+    /// Gets a month of briefs ready to open, one at a time. Stops at the first failure; the next refresh goes on.
+    private func downloadNewest(_ reader: PilotFeedReader) {
+        download?.cancel()
+        download = Task(priority: .utility) { [dates = summaries.prefix(30).map(\.date)] in
+            for date in dates where reader.opened(date: date) == nil {
+                guard !Task.isCancelled, (try? await reader.document(date: date)) != nil else { return }
+            }
+        }
     }
 
     private func prefetchArticles(_ articles: [Summary]) {

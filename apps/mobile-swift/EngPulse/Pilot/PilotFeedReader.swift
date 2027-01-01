@@ -159,11 +159,14 @@ final class PilotFeedReader {
     let store: PilotFeedStore
     private let api: PilotAPIClient
     private(set) var isActive = true
+    private var opened: [String: PilotBriefContent] = [:]
     var onAccessFailure: ((PilotError) async -> Void)?
     init(api: PilotAPIClient, session: PilotSession, store: PilotFeedStore) {
         self.api = api; self.session = session; self.store = store
     }
-    func invalidate() { isActive = false }
+    func invalidate() { isActive = false; opened = [:] }
+    /// A brief already read from disk or the service, for showing it without waiting.
+    func opened(date: String) -> PilotBriefContent? { opened[date] }
     private func requireCurrent() async throws {
         guard isActive else { throw PilotError.sessionChanged }
         try await api.auth.requireCurrent(session)
@@ -194,6 +197,7 @@ final class PilotFeedReader {
         try await requireCurrent()
         if let cached = try await store.document(date: date) {
             try await requireCurrent()
+            opened[date] = cached
             return cached
         }
         do {
@@ -201,6 +205,7 @@ final class PilotFeedReader {
             try await requireCurrent()
             try? await store.save(content, date: date)
             try await requireCurrent()
+            opened[date] = content
             return content
         } catch {
             await accessFailed(error)
@@ -217,5 +222,5 @@ final class PilotFeedReader {
             await onAccessFailure?(error)
         }
     }
-    func clearCache() async throws { try await store.clear() }
+    func clearCache() async throws { opened = [:]; try await store.clear() }
 }

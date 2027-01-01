@@ -401,6 +401,58 @@ final class PilotReaderIntegrationTests: XCTestCase {
         context.invalidate()
     }
 
+    // MARK: - Opening a brief
+
+    @MainActor
+    func testTheNewestThirtyBriefsAreReadyToOpen() async throws {
+        let transport = FeedTransport(count: 35)
+        let context = try await context(root: root(), transport: transport)
+        await context.appState.loadSummaries()
+        let briefs = context.appState.summaries
+        XCTAssertEqual(briefs.count, 35)
+        try await wait("Thirty briefs are downloaded") { context.appState.savedContent(for: briefs[29]) != nil }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertNil(context.appState.savedContent(for: briefs[30]))
+        let (asked, mostAtOnce) = await (transport.asked, transport.mostAtOnce)
+        XCTAssertEqual(asked, briefs.prefix(30).map(\.date), "Newest first, each once")
+        XCTAssertEqual(mostAtOnce, 1, "One at a time, so a brief opened meanwhile does not wait behind them")
+        context.invalidate()
+        XCTAssertNil(context.appState.savedContent(for: briefs[0]))
+    }
+
+    @MainActor
+    func testABriefOpensWithoutASlide() async throws {
+        final class Box: ObservableObject { @Published var path = NavigationPath() }
+        struct Screen: View {
+            @ObservedObject var box: Box
+            var body: some View { NavigationStack(path: $box.path) { HomeViewContent(navigationPath: $box.path) } }
+        }
+        func stack(_ controller: UIViewController?) -> UINavigationController? {
+            controller as? UINavigationController ?? controller?.children.lazy.compactMap { stack($0) }.first
+        }
+        let context = try await context(root: root(), transport: ListTransport([(200, Self.goodList)]))
+        await context.appState.loadSummaries()
+        let box = Box()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: Screen(box: box)
+            .environmentObject(context.appState).environmentObject(context.ttsService))
+        window.isHidden = false
+        addTeardownBlock { @MainActor in window.isHidden = true }
+        try await wait("The list is on screen") { stack(window.rootViewController)?.viewControllers.count == 1 }
+        try await Task.sleep(for: .milliseconds(500)) // iOS never slides while the first screen is still appearing.
+        let navigation = try XCTUnwrap(stack(window.rootViewController))
+        Binding(get: { box.path }, set: { box.path = $0 }).open(try XCTUnwrap(context.appState.summaries.first))
+        var slid = false
+        for _ in 0..<100 {
+            slid = slid || navigation.transitionCoordinator != nil
+            try await Task.sleep(for: .milliseconds(3))
+        }
+        XCTAssertEqual(navigation.viewControllers.count, 2)
+        XCTAssertFalse(slid)
+        context.invalidate()
+    }
+
     // MARK: - A failed refresh
 
     private static let goodList = #"[{"date":"2026-12-30","article_title":"Saved","article_url":"https://example.com/a","snippet":"S"}]"#
@@ -523,5 +575,30 @@ private actor ListTransport: PilotTransport {
             return (Data(reply.1.utf8), reply.0)
         default: throw URLError(.notConnectedToInternet)
         }
+    }
+}
+
+/// A list of briefs and every brief in it. Counts how many briefs are asked for at once.
+private actor FeedTransport: PilotTransport {
+    private let dates: [String]
+    private(set) var asked: [String] = []
+    private(set) var mostAtOnce = 0
+    private var active = 0
+    init(count: Int) { dates = (0..<count).map { String(format: "2026-%02d-%02d", 12 - $0 / 28, 28 - $0 % 28) } }
+    func send(_ request: URLRequest) async throws -> (Data, Int) {
+        guard let last = request.url?.lastPathComponent else { throw URLError(.badURL) }
+        if last == "feeds" {
+            return (Data(#"[{"id":"33333333-3333-3333-3333-333333333333","slug":"engineering","is_active":true,"member":true}]"#.utf8), 200)
+        }
+        if last == "briefs" {
+            let rows = dates.map { #"{"date":"\#($0)","article_title":"T","article_url":"https://example.com/a","snippet":"S"}"# }
+            return (Data("[\(rows.joined(separator: ","))]".utf8), 200)
+        }
+        asked.append(last)
+        active += 1
+        mostAtOnce = max(mostAtOnce, active)
+        try await Task.sleep(for: .milliseconds(5))
+        active -= 1
+        return (Data(#"{"feed_slug":"engineering","date":"\#(last)","format":"insight-brief-v3","payload":{"key_idea":"Key.","deep_dive":"Deep."}}"#.utf8), 200)
     }
 }

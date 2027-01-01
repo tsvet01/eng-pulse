@@ -28,6 +28,29 @@ final class ReaderModelTests: XCTestCase {
         XCTAssertEqual(loads, 1, "Coming back to a shown brief must not load it again")
     }
 
+    func testSavedBriefIsThereFromTheStart() async {
+        let model = ReaderModel(summary: summary, saved: good, onShown: { self.shown += 1 }) { _ in
+            self.loads += 1
+            return self.good
+        }
+        XCTAssertEqual(model.phase, .shown)
+        XCTAssertEqual(model.brief?.keyIdea, "Key.")
+        XCTAssertEqual(model.feedbackContext?.date, "2026-12-30")
+        XCTAssertEqual(shown, 0, "Nothing is on screen yet")
+        await model.load()
+        await model.load()
+        XCTAssertEqual(shown, 1)
+        XCTAssertEqual(loads, 0)
+    }
+
+    func testDamagedSavedBriefIsLoadedAgain() async {
+        let model = ReaderModel(summary: summary, saved: PilotBriefContent(content: "{"), onShown: { self.shown += 1 }) { _ in self.good }
+        XCTAssertEqual(model.phase, .loading)
+        await model.load()
+        XCTAssertEqual(model.phase, .shown)
+        XCTAssertEqual(shown, 1)
+    }
+
     func testFailedLoadIsNotReportedAndCanBeRetried() async {
         let model = model([.failure(URLError(.timedOut)), .success(good)])
         await model.load()

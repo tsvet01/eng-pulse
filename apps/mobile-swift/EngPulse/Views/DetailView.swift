@@ -97,12 +97,12 @@ struct DetailView: View {
     @State private var showInfo = false
     @State private var loadTask: Task<Void, Never>?
 
-    init(summary: Summary, cacheService: CacheService? = nil, feedback: PilotFeedbackModel? = nil,
+    init(summary: Summary, saved: PilotBriefContent? = nil, cacheService: CacheService? = nil, feedback: PilotFeedbackModel? = nil,
          onShown: @escaping () -> Void = {}) {
         self.summary = summary
         self.cacheService = cacheService
         self.feedback = feedback
-        _reader = StateObject(wrappedValue: ReaderModel(summary: summary, onShown: onShown) {
+        _reader = StateObject(wrappedValue: ReaderModel(summary: summary, saved: saved, onShown: onShown) {
             try await ArticleContentLoader.loadDocument($0, cacheService: cacheService ?? CacheService())
         })
     }
