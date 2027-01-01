@@ -124,6 +124,12 @@ elif args[:2] == ['builds', 'submit'] and os.environ['TEST_BUILD_FAILURE'] == 't
         self.assertIn("ANTHROPIC_API_KEY=anthropic-api-key:latest,OPENAI_API_KEY=openai-api-key:latest,PIPELINE_SERVICE_TOKEN=pipeline-service-token:latest", events[4])
         self.assertTrue(any(f"PULSE_API_URL=http://127.0.0.1:{self.server.server_port}" in arg for arg in events[4]))
 
+    def test_job_has_time_for_audio_after_the_brief(self):
+        # A run stopped after publishing starts again and publishes a different brief.
+        root = SCRIPT.parents[1]
+        for script in (SCRIPT, root / "apps" / "daily-agent" / "deploy.sh"):
+            self.assertRegex(script.read_text(), r"--task-timeout 20m\b", script.name)
+
     def test_unready_api_never_changes_running_job(self):
         cases = [
             ("unseeded", []),

@@ -108,7 +108,7 @@ gcloud run jobs deploy $SERVICE_NAME \
   --project $PROJECT_ID \
   --set-secrets "$SECRETS_FLAG" \
   --max-retries 1 \
-  --task-timeout 10m
+  --task-timeout 20m
 
 echo "✅ Deployment Complete!"
 echo ""
