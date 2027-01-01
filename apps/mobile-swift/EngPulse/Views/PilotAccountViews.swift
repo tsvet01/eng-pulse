@@ -22,19 +22,21 @@ struct PilotAccountSettings: View {
     let user: PilotUser
 
     var body: some View {
-        SettingsSection(title: "Account", icon: "person.crop.circle") {
-            Text(user.email).font(.subheadline)
-            Button("Sign out", role: .destructive) { Task { await model.signOut() } }
-                .disabled(model.isDeleting)
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("pilot.signOut")
-            PilotDeleteAccountButton(model: model).frame(minHeight: 44)
+        SettingsSection(title: "Account") {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(user.email).textStyle(.body)
+                Button("Sign out") { Task { await model.signOut() } }
+                    .disabled(model.isDeleting)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("pilot.signOut")
+                Link("Privacy policy", destination: PilotConfiguration.privacyPolicy)
+                    .frame(minHeight: 44)
+                PilotDeleteAccountButton(model: model).frame(minHeight: 44)
+            }
             if let message = model.errorMessage {
-                Text(message).font(.caption).foregroundStyle(Color.tertiaryAccent)
+                Text(message).textStyle(.small, .tertiaryAccent)
                     .accessibilityIdentifier("pilot.error")
             }
-            Link("Privacy policy", destination: PilotConfiguration.privacyPolicy)
-                .font(.subheadline).frame(minHeight: 44)
         }
         if user.isAdmin { PilotInviteSettings(model: model) }
     }
@@ -48,9 +50,9 @@ private struct PilotInviteSettings: View {
     @State private var isCreating = false
 
     var body: some View {
-        SettingsSection(title: "Invitations", icon: "envelope") {
+        SettingsSection(title: "Invitations") {
             Text("Create a code for people to enter after they sign in. It expires in 90 days.")
-                .font(.caption).foregroundStyle(Color.onSurfaceVariant)
+                .textStyle(.small)
             Picker("Number of people", selection: $people) {
                 ForEach([1, 5, 20], id: \.self) { Text($0 == 1 ? "1 person" : "\($0) people").tag($0) }
             }
@@ -62,14 +64,14 @@ private struct PilotInviteSettings: View {
                 .accessibilityIdentifier("pilot.invite.create")
             if let code {
                 HStack {
-                    Text(code).font(.body.monospaced()).textSelection(.enabled)
+                    Text(code).textStyle(.code).textSelection(.enabled)
                         .accessibilityIdentifier("pilot.invite.code")
                     Spacer()
                     ShareLink(item: code).frame(minHeight: 44)
                 }
             }
             if let errorMessage {
-                Text(errorMessage).font(.caption).foregroundStyle(Color.tertiaryAccent)
+                Text(errorMessage).textStyle(.small, .tertiaryAccent)
             }
         }
     }

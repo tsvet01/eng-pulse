@@ -146,22 +146,28 @@ class AppState: ObservableObject {
     @Published var isLoading = false
     @Published var errorMessage: String?
     @Published var isOffline = false
+    /// The list on screen is older because the last refresh failed for a reason other than the connection.
+    @Published private(set) var didRefreshFail = false
+    @Published private var readDates: Set<String> = []
 
     private let apiService = APIService()
     let cacheService: CacheService
     let pilotFeedback: PilotFeedbackModel?
     private var activeLoad: Task<Void, Never>?
     private let pilotReader: PilotFeedReader?
+    private let readStore: PilotReadStore?
     private let scope: String?
     private var isActive = true
     private var didLoadPilotCache = false
 
     init(cacheService: CacheService = CacheService(), pilotReader: PilotFeedReader? = nil,
-         pilotFeedback: PilotFeedbackModel? = nil, scope: String? = nil) {
+         pilotFeedback: PilotFeedbackModel? = nil, readStore: PilotReadStore? = nil, scope: String? = nil) {
         self.cacheService = cacheService
         self.pilotReader = pilotReader
         self.pilotFeedback = pilotFeedback
+        self.readStore = readStore
         self.scope = scope
+        readDates = readStore?.load() ?? []
         isLoading = pilotReader != nil
     }
 
@@ -230,12 +236,15 @@ class AppState: ObservableObject {
             guard isActive, !Task.isCancelled else { return }
             summaries = result.items.map(pilotSummary)
             isOffline = result.offline
+            didRefreshFail = false
             prefetchArticles(Array(summaries.prefix(5)))
         } catch {
             guard isActive, !Task.isCancelled else { return }
-            summaries = []
             isOffline = false
-            errorMessage = error.localizedDescription
+            // Without access nothing stays on screen; any other failure keeps the list.
+            if !reader.isActive || PilotFeedReader.losesAccess(error) { summaries = [] }
+            didRefreshFail = !summaries.isEmpty
+            if summaries.isEmpty { errorMessage = error.localizedDescription }
         }
     }
 
@@ -252,7 +261,19 @@ class AppState: ObservableObject {
         summaries = []
         isLoading = false
         isOffline = false
+        didRefreshFail = false
+        readDates = []
         errorMessage = nil
+    }
+
+    func isRead(_ summary: Summary) -> Bool { readDates.contains(summary.date) }
+
+    /// Briefs shown with an unread dot. None in a build that keeps no read marks, because a dot would never go away.
+    var unreadDates: Set<String> { readStore == nil ? [] : BriefList.unreadDates(in: summaries, isRead: isRead) }
+
+    func markRead(_ summary: Summary) {
+        guard isActive, let readStore, readDates.insert(summary.date).inserted else { return }
+        try? readStore.save(readDates)
     }
 
     func refreshSummaries() async {

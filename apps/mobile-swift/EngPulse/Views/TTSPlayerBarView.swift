@@ -103,7 +103,7 @@ struct TTSPlayerBarView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .background(.ultraThinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.cornerRadius))
         .shadow(color: Color.adaptive(dark: .black.opacity(0.3), light: .black.opacity(0.1)), radius: 16, y: 8)
         .padding(.horizontal, 12)
     }
@@ -112,14 +112,9 @@ struct TTSPlayerBarView: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(label)
-                    .font(.caption2)
-                    .fontWeight(.semibold)
-                    .foregroundColor(.accentColor)
-                    .textCase(.uppercase)
+                    .textStyle(.small)
                 Text(title)
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
-                    .foregroundColor(.onSurface)
+                    .textStyle(.heading)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
             }
@@ -134,9 +129,9 @@ struct TTSPlayerBarView: View {
     private var progressBar: some View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 2)
+                Capsule()
                     .fill(Color.onSurfaceVariant.opacity(0.15))
-                RoundedRectangle(cornerRadius: 2)
+                Capsule()
                     .fill(Color.accentColor)
                     .frame(width: geometry.size.width * min(max(progress.isFinite ? progress : 0, 0), 1))
             }
@@ -148,13 +143,11 @@ struct TTSPlayerBarView: View {
     private var timestamps: some View {
         HStack {
             Text(currentTime)
-                .font(.caption.monospacedDigit())
-                .foregroundColor(.onSurfaceVariant)
             Spacer()
             Text(duration)
-                .font(.caption.monospacedDigit())
-                .foregroundColor(.onSurfaceVariant)
         }
+        .monospacedDigit()
+        .textStyle(.small)
     }
 
     private func transport(hasSeek: Bool) -> some View {
@@ -163,8 +156,7 @@ struct TTSPlayerBarView: View {
 
             Button(action: onSkipBack) {
                 Image(systemName: "gobackward.15")
-                    .font(.title2)
-                    .foregroundColor(.onSurface)
+                    .textStyle(.title)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -179,8 +171,9 @@ struct TTSPlayerBarView: View {
                         .frame(width: 44, height: 44)
                 } else {
                     Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                        .font(.system(size: 44))
-                        .foregroundColor(.accentColor)
+                        .resizable()
+                        .frame(width: 44, height: 44)
+                        .foregroundStyle(Color.accentColor)
                 }
             }
             .disabled(isLoading)
@@ -188,8 +181,7 @@ struct TTSPlayerBarView: View {
 
             Button(action: onSkipForward) {
                 Image(systemName: "goforward.15")
-                    .font(.title2)
-                    .foregroundColor(.onSurface)
+                    .textStyle(.title)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -211,9 +203,7 @@ struct TTSPlayerBarView: View {
     private var titleRow: some View {
         HStack {
             Text(title)
-                .font(.caption)
-                .fontWeight(.medium)
-                .foregroundColor(.onSurface)
+                .textStyle(.small, .onSurface)
                 .lineLimit(1)
             Spacer()
             stopButton
@@ -223,8 +213,7 @@ struct TTSPlayerBarView: View {
     private var stopButton: some View {
         Button(action: onStop) {
             Image(systemName: "xmark.circle.fill")
-                .font(.body)
-                .foregroundColor(.onSurfaceVariant)
+                .foregroundStyle(Color.onSurfaceVariant)
                 .frame(minWidth: 44, minHeight: 44)
         }
         .accessibilityLabel("Stop playback")
@@ -233,10 +222,8 @@ struct TTSPlayerBarView: View {
     private func secondaryButton(_ title: String, hint: String?, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(MainButtonStyle())
         .disabled(!secondaryActionEnabled)
         .accessibilityLabel(title)
         .accessibilityHint(hint ?? "")

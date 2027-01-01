@@ -7,14 +7,14 @@ struct TTSErrorBanner: View {
     var body: some View {
         HStack {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundColor(.orange)
+                .foregroundStyle(Color.tertiaryAccent)
                 .accessibilityHidden(true)
             Text(message)
-                .font(.caption)
+                .textStyle(.small, .onSurface)
             Spacer()
             Button(action: onDismiss) {
                 Image(systemName: "xmark.circle.fill")
-                    .foregroundColor(.onSurfaceVariant)
+                    .foregroundStyle(Color.onSurfaceVariant)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -23,7 +23,7 @@ struct TTSErrorBanner: View {
         .padding(.leading)
         .padding(.vertical, 8)
         .background(.ultraThinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.cornerRadius))
         .padding(.horizontal, 12)
         .accessibilityElement(children: .combine)
     }

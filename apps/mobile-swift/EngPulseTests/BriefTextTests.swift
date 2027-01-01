@@ -33,10 +33,17 @@ final class BriefTextTests: XCTestCase {
         XCTAssertEqual(headings(brief(why: "W.", change: "  \n", deep: " ")), ["Key idea", "Why it matters"])
     }
 
-    func testWhatToChangeShowsCodeWithoutBackticks() throws {
+    func testWhatToChangeShowsCodeInTheSameFontWithoutBackticks() throws {
         let change = try XCTUnwrap(summary(brief(change: " Upgrade to `7.4`.\n")).last)
         XCTAssertEqual(text(change), "Upgrade to 7.4.")
-        XCTAssertEqual(parts(change, with: .code), ["7.4"])
+        XCTAssertEqual(parts(change, with: .code), [])
+    }
+
+    func testBoldStaysWhenCodeInsideItLosesItsOwnFont() {
+        let value = BriefText.inline("**Use `idiv` here.** Then `*a*`.")
+        XCTAssertEqual(text(value), "Use idiv here. Then *a*.")
+        XCTAssertEqual(parts(value, with: .code), [])
+        XCTAssertEqual(parts(value, with: .stronglyEmphasized).joined(), "Use idiv here.")
     }
 
     func testEmptyKeyIdeaFallsBackToTheExactTitleWithoutAHeading() {

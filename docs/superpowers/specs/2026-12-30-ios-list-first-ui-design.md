@@ -31,34 +31,51 @@ It fails if a missed brief is hard to spot, if audio recovery gets worse, or if 
 
 Anton ruled out C by choosing the list. B over A is Claude's proposal: it keeps the reader recommended with C, and Anton can still ask for A's feed.
 
+## Look
+
+One set of styles on every screen, named in `Theme.swift`. Anton asked on 1 January for as few fonts and styles as possible.
+
+| Style | Size | Used for |
+|---|---|---|
+| Title | 20, semibold | The key idea |
+| Heading | 17, semibold | Headings, the main button, a chosen word |
+| Body | 17 | Article text, list titles, settings, buttons |
+| Small | 13, grey | Labels, dates, hints |
+| Code | 13, fixed-width | Code blocks |
+
+- One font, the iPhone's own. Sizes follow the text size set on the iPhone.
+- Settings and "Your interests" follow the reader: a small grey label, then plain rows. No cards or icon tiles.
+- Technical depth is chosen like a rating: the chosen word is bold and coloured.
+- One message layout for errors and empty screens, one filled button, one corner radius.
+- `TextStyleTests` fails when a screen sets its own font, weight or colour.
+
 ## List
 
-- Top bar: settings only. The logo, app name and article count go.
-- The two newest briefs are large and equal in size. Older ones are one row each: day number, title.
-- Label on the large ones: "Today" or "Yesterday" when the brief's date matches the phone's calendar, otherwise the date ("28 December").
-- A dim month name separates rows when the month changes.
-- **Unread is bright, read is dim.** Only the colour changes, so rows never move. VoiceOver says "Read". Existing colours: `onSurface` and `onSurfaceVariant` (at least 5.7:1 contrast in both themes).
-- Search: pull down (`.searchable`). Results are plain rows. If this clashes with pull-to-refresh, use a search icon beside settings.
+- Top bar: search and settings. The logo, app name and article count go.
+- Every brief looks the same: the title, with a small dim line under it ("openwall.com · 30 Dec"). Newest first.
+- Titles take at most two lines, three in larger text, with no limit in the accessibility sizes. Of the newest 120 titles, 19 need a third line and end with "…". The full title is in Info.
+- Tried on Anton's phone on 31 December and dropped: day numbers beside the titles, month names between rows, and larger "Today" and "Yesterday" briefs.
+- **A blue dot marks an unread brief.** It sits in the left margin beside the first line, so titles never move, and read titles keep their colour. Only the newest seven briefs can have a dot; otherwise a new account, or an old backlog, would show one on every row. VoiceOver says "Unread".
+- Search: an icon beside settings opens a field at the top. Results look like the list. Pull-down search (`.searchable`) was tried and dropped: from iOS 26 it is a floating bar at the bottom that is always visible, covers the list and sits where the player goes.
 - Offline: one dim line above the list, as now.
 - A failed refresh keeps the current list and shows "Couldn't refresh" on that line. Today a non-offline error empties it (`AppState.performPilotLoad`). Losing access still closes the reader. So does an account check that fails in an unrecognised way on reopening; that rule is deliberate and tested, and stays.
-- At accessibility text sizes the day number sits above the title.
 
 ### Read marks
 
 - A brief becomes read when its content appears in the reader. A failed load or CarPlay listening does not count.
 - Keyed by date, one small file per account, stored beside the saved ratings. It survives Settings → Clear cache and is removed when the account is deleted.
-- Kept on the phone only. After this update everything starts unread.
+- Kept on the phone only. After this update everything starts unread. The legacy build keeps no read marks, so it shows no dots.
 - A missing or damaged file means "nothing read"; it never blocks the list.
 - Legacy builds have no account, so everything stays bright.
 
 ## Reader
 
 - Top bar: back · "Openwall · 30 Dec" · headphones · ••• (Info, Share, Open original).
-- Order: "Key idea" (large serif), "Why it matters", "What to change", "Deep dive". Each has a small label, which is its VoiceOver heading.
+- Order: "Key idea" (large), "Why it matters", "What to change", "Deep dive". Each has a small label, which is its VoiceOver heading.
 - Each section has a small grey heading on its own line, also a VoiceOver heading. An empty section has no heading. No boxes, icons, coloured labels or capitals.
 - Tried on Anton's phone on 31 December and dropped: run-in bold leads (they look the same as the deep dive's own bold phrases) and a soft box around "What to change".
 - If the key idea is empty, show the article title there, without a label.
-- "What to change" renders inline Markdown. Today it shows raw backticks.
+- "What to change" renders inline Markdown. Today it shows raw backticks. Names of code inside a sentence use the font of the sentence; only code blocks are fixed-width.
 - End: only the two ratings. The original article is in the ••• menu, so there is no link, repeated title or next brief here.
 - Ratings: words, not thumbs, as a small table: "Article: Useful / Not useful" and "Summary: Good / Poor". Large text gives each word its own line. Both stay: they are stored separately, and the [personal brief design](2026-10-18-personal-daily-brief-design.md) plans to learn different things from each. The chosen word is bold and coloured; tapping it again clears it. Words are dimmed while ratings sync.
 - Rating messages appear only when something needs attention: a rating not sent yet after a failed sync (with Retry), a conflict (choose again), or a rating that could not be saved. A failed refresh with nothing unsent stays silent, so reading offline shows no error. Messages about older unsent ratings stay as they are.
@@ -93,13 +110,13 @@ Prefetch stays at five briefs.
 Four small PRs, each usable alone:
 
 1. **Reader:** layout, menu, ratings, Markdown fix, delayed loading text.
-2. **List:** rows, labels, read marks, search, keep the list on errors.
+2. **List:** rows, read marks, search, keep the list on errors.
 3. **Player:** one-line bar.
 4. **Resume:** two waits instead of four.
 
 ## Checks
 
-- Unit tests: labels across midnight, month and a missing day; read marks (saved, survive Clear cache, removed with the account, damaged file, separate accounts); a failed list request keeps the list; access loss still clears it; resume asks for feeds once; an account that needs an invite still gets the invite form; no rating error when offline with nothing unsent; the ratings take two lines at 375 pt and do not move when chosen; `PlaybackChrome` cases above.
+- Unit tests: dates in other regions, calendars and time zones; read marks (saved, survive Clear cache, removed with the account, damaged file, separate accounts); a failed list request keeps the list; access loss still clears it; resume asks for feeds once; an account that needs an invite still gets the invite form; no rating error when offline with nothing unsent; the ratings take two lines at 375 pt and do not move when chosen; `PlaybackChrome` cases above.
 - Simulator, dark and light, default and largest text: list, reader, player, search with pull-to-refresh.
 - Before, from Anton's recording on 2026-12-30: opening the app from closed shows the saved list in about 0.3 s. A saved brief shows its text from the first frame of the slide. A brief not saved yet flashes loading text for about 0.1 s. Reopening to an updated list was not visible, because nothing new had arrived.
 - On Anton's phone, before and after: time from tap to text for a saved brief, and from reopening to an updated list. In airplane mode, saved briefs open with no loading text.

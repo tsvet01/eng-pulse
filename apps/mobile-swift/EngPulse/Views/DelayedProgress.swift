@@ -10,8 +10,7 @@ struct DelayedProgress: View {
             if isVisible {
                 ProgressView()
                 Text(text)
-                    .font(.subheadline)
-                    .foregroundStyle(Color.onSurfaceVariant)
+                    .textStyle(.small)
             }
         }
         .frame(maxWidth: .infinity)

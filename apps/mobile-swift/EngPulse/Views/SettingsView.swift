@@ -1,35 +1,18 @@
 import SwiftUI
 
+/// A small label with plain controls under it, like the sections of a brief.
 struct SettingsSection<Content: View>: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let title: String
-    let icon: String
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            let headerLayout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                : AnyLayout(HStackLayout(spacing: 8))
-            headerLayout {
-                Image(systemName: icon)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.accentColor)
-                    .frame(width: 32, height: 32)
-                    .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
-                    .accessibilityHidden(true)
-                Text(title)
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
-                    .foregroundColor(.onSurface)
-            }
-            .padding(.bottom, 4)
+            Text(title)
+                .textStyle(.small)
+                .accessibilityAddTraits(.isHeader)
             content()
         }
-        .padding(DesignTokens.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.containerLow)
-        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.cardRadius))
     }
 }
 
@@ -51,17 +34,12 @@ struct SettingsView: View {
             VStack(spacing: DesignTokens.sectionSpacing) {
 
                 // Listening
-                SettingsSection(title: "Listening", icon: "waveform") {
+                SettingsSection(title: "Listening") {
                     VStack(alignment: .leading, spacing: 4) {
                         adaptiveRow {
-                            Text("Speech Rate")
-                                .font(.subheadline)
-                                .foregroundColor(.onSurface)
+                            Text("Speech rate").textStyle(.body)
                             if !dynamicTypeSize.isAccessibilitySize { Spacer() }
-                            Text(rateLabel)
-                                .font(.caption)
-                                .fontDesign(.monospaced)
-                                .foregroundColor(.accentColor)
+                            Text(rateLabel).textStyle(.body, .onSurfaceVariant)
                         }
                         Slider(value: $speechRate, in: 0.25...0.75, step: 0.05)
                             .tint(.accentColor)
@@ -71,14 +49,9 @@ struct SettingsView: View {
 
                     VStack(alignment: .leading, spacing: 4) {
                         adaptiveRow {
-                            Text("Voice Pitch")
-                                .font(.subheadline)
-                                .foregroundColor(.onSurface)
+                            Text("Voice pitch").textStyle(.body)
                             if !dynamicTypeSize.isAccessibilitySize { Spacer() }
-                            Text(pitchLabel)
-                                .font(.caption)
-                                .fontDesign(.monospaced)
-                                .foregroundColor(.accentColor)
+                            Text(pitchLabel).textStyle(.body, .onSurfaceVariant)
                         }
                         Slider(value: $pitch, in: 0.5...1.5, step: 0.1)
                             .tint(.accentColor)
@@ -90,31 +63,26 @@ struct SettingsView: View {
                 if PilotBuild.allowsLegacyServices {
                 // Notification delivery is controlled by iOS; the former local
                 // toggle and delivery-time value did not update a subscription.
-                SettingsSection(title: "Notifications", icon: "bell") {
+                SettingsSection(title: "Notifications") {
                     Text("Manage alerts, sounds, and badges in iOS Settings.")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.onSurfaceVariant)
+                        .textStyle(.small)
                     Button {
                         if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
                             openURL(url)
                         }
                     } label: {
                         Label("Open notification settings", systemImage: "arrow.up.right.square")
-                            .font(.subheadline.weight(.medium))
                             .frame(minHeight: 44)
                     }
                 }
 
                 // Archive
-                SettingsSection(title: "Archive", icon: "archivebox") {
+                SettingsSection(title: "Archive") {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Your feedback")
-                                .font(.subheadline)
-                                .foregroundColor(.onSurface)
+                            Text("Your feedback").textStyle(.body)
                             Text("\(readCount) articles rated")
-                                .font(.caption)
-                                .foregroundColor(.onSurfaceVariant)
+                                .textStyle(.small)
                         }
                         Spacer()
                     }
@@ -133,66 +101,47 @@ struct SettingsView: View {
                 }
 
                 // Infrastructure
-                SettingsSection(title: "Storage", icon: "externaldrive") {
+                SettingsSection(title: "Storage") {
                     adaptiveRow {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Local Storage")
-                                .font(.subheadline)
-                                .foregroundColor(.onSurface)
+                            Text("Saved articles").textStyle(.body)
                             Text(cacheSize)
-                                .font(.caption)
-                                .fontDesign(.monospaced)
-                                .foregroundColor(.onSurfaceVariant)
+                                .textStyle(.small)
                         }
                         if !dynamicTypeSize.isAccessibilitySize { Spacer() }
-                        Button {
-                            showClearCacheAlert = true
-                        } label: {
-                            Text("Clear Cache")
-                                .font(.subheadline)
-                                .fontWeight(.medium)
-                                .foregroundColor(.tertiaryAccent)
-                                .padding(.horizontal, 16)
-                                .frame(minHeight: 44)
-                                .background(Color.tertiaryAccent.opacity(0.1))
-                                .clipShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
+                        Button("Clear cache") { showClearCacheAlert = true }
+                            .frame(minHeight: 44)
                     }
                 }
 
                 // About
-                SettingsSection(title: "About", icon: "info.circle") {
+                SettingsSection(title: "About") {
                     VStack(spacing: 8) {
                         PulseMark(size: 56)
                         Text("Eng Pulse")
-                            .font(.title3)
-                            .fontWeight(.semibold)
-                            .fontDesign(.serif)
-                            .foregroundColor(.onSurface)
+                            .textStyle(.heading)
                         Text("Version \(appVersion) · Build \(appBuild)")
-                            .font(.caption)
-                            .fontDesign(.monospaced)
-                            .foregroundColor(.onSurfaceVariant)
+                            .textStyle(.small)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
                 }
             }
-            .padding(.horizontal, DesignTokens.cardPadding)
-            .padding(.vertical, DesignTokens.sectionSpacing)
+            .padding(.horizontal, DesignTokens.pagePadding)
+            .padding(.top, 16)
+            .padding(.bottom, 24)
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity)
         }
         .background(Color.surface)
         .scrollContentBackground(.hidden)
         .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         .task {
             if PilotBuild.allowsLegacyServices { loadReadCount() }
             await loadCacheSize()
         }
-        .alert("Clear Cache?", isPresented: $showClearCacheAlert) {
+        .alert("Clear cache?", isPresented: $showClearCacheAlert) {
             Button("Cancel", role: .cancel) { }
             Button("Clear", role: .destructive) {
                 clearCache()
@@ -259,43 +208,39 @@ private struct PilotPushPreferenceControl: View {
                     get: { enabled && device.status == .ready },
                     set: { next in Task { await model.set(next, registering: device) } }
                 ))
+                .textStyle(.body)
                 .tint(.accentColor)
                 .disabled(model.isBusy || !model.isActive || device.status == .unavailable || device.status == .disconnecting)
                 .accessibilityIdentifier("pilot.push.preference")
 
                 Text("Turning on sets up alerts on this iPhone. Turning off pauses daily alerts across your registered devices.")
-                    .font(.caption)
-                    .foregroundStyle(Color.onSurfaceVariant)
+                    .textStyle(.small)
                 if enabled && device.status != .ready {
                     Text("Your account has alerts enabled. This iPhone still needs setup.")
-                        .font(.caption)
-                        .foregroundStyle(Color.onSurfaceVariant)
+                        .textStyle(.small)
                     Button("Pause alerts on all devices") { Task { await model.set(false) } }
-                        .font(.caption.weight(.medium))
                         .disabled(model.isBusy || !model.isActive)
                         .accessibilityIdentifier("pilot.push.pauseAll")
                 }
                 if model.isBusy {
                     ProgressView("Updating alerts…")
-                        .font(.caption)
+                        .textStyle(.small)
                 }
             } else if model.errorMessage == nil {
                 HStack(spacing: 8) {
                     ProgressView()
                     Text("Loading daily alert preference…")
-                        .foregroundStyle(Color.onSurfaceVariant)
+                        .textStyle(.small)
                 }
             }
 
             if let message = model.errorMessage {
                 HStack(alignment: .top, spacing: 8) {
                     Text(message)
-                        .font(.caption)
-                        .foregroundStyle(Color.tertiaryAccent)
+                        .textStyle(.small, .tertiaryAccent)
                         .accessibilityIdentifier("pilot.push.preference.error")
                     Spacer(minLength: 8)
                     Button("Retry") { Task { await model.load() } }
-                        .font(.caption.weight(.medium))
                         .disabled(model.isBusy || !model.isActive)
                         .accessibilityIdentifier("pilot.push.preference.retry")
                 }
@@ -311,7 +256,7 @@ private struct PilotPushSettings: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        SettingsSection(title: "Push notifications", icon: "bell") {
+        SettingsSection(title: "Push notifications") {
             if let preference {
                 PilotPushPreferenceControl(model: preference, device: model)
                     .id(ObjectIdentifier(preference))
@@ -319,28 +264,26 @@ private struct PilotPushSettings: View {
             }
             switch model.status {
             case .unavailable:
-                Text("Connect to verify your pilot access before registering this iPhone.")
+                Text("Connect to verify your pilot access before registering this iPhone.").textStyle(.small)
             case .off:
-                Text("Turn on daily brief alerts to set up this iPhone.")
+                Text("Turn on daily brief alerts to set up this iPhone.").textStyle(.small)
             case .connecting:
-                Text("Connecting this iPhone…")
+                Text("Connecting this iPhone…").textStyle(.small)
             case .ready:
                 EmptyView()
             case .disconnecting:
-                Text("Disconnecting this iPhone…")
+                Text("Disconnecting this iPhone…").textStyle(.small)
             case .denied:
-                Text("Allow notifications in iOS Settings, then turn on daily brief alerts.")
+                Text("Allow notifications in iOS Settings, then turn on daily brief alerts.").textStyle(.small)
                 Button("Open notification settings") {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
                 }
             case .failed(let message):
-                Text(message)
-                Text("Turn on daily brief alerts to try again.")
+                Text(message).textStyle(.small)
+                Text("Turn on daily brief alerts to try again.").textStyle(.small)
             }
         }
-        .font(.subheadline)
     }
-
 }
 
 #Preview {

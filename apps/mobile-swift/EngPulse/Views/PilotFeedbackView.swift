@@ -29,7 +29,6 @@ struct PilotFeedbackView: View {
                     ForEach(PilotFeedbackAspect.allCases, id: \.self) { rating($0) }
                 }
             }
-            .font(.subheadline)
             .disabled(isLocked)
             if let notice = saveError ?? model.notice(for: context) {
                 HStack(alignment: .firstTextBaseline) {
@@ -50,8 +49,7 @@ struct PilotFeedbackView: View {
                         .accessibilityIdentifier("feedback.retry")
                     }
                 }
-                .font(.footnote)
-                .foregroundStyle(Color.onSurfaceVariant)
+                .textStyle(.small)
             }
         }
         .task(id: context) {
@@ -66,7 +64,7 @@ struct PilotFeedbackView: View {
     @ViewBuilder
     private func rating(_ aspect: PilotFeedbackAspect) -> some View {
         Text(aspect.title)
-            .foregroundStyle(Color.onSurfaceVariant)
+            .textStyle(.body, .onSurfaceVariant)
             .accessibilityHidden(true)
         ForEach(aspect.choices, id: \.value) { choice in
             choiceButton(aspect, value: choice.value, word: choice.word)
@@ -79,16 +77,7 @@ struct PilotFeedbackView: View {
         return Button {
             rate(choice, aspect: aspect)
         } label: {
-            // The hidden bold copy keeps the space, so choosing a word does not move the others.
-            Text(word).fontWeight(.semibold).hidden()
-                .overlay(alignment: .leading) {
-                    Text(word)
-                        .fontWeight(selected ? .semibold : .regular)
-                        .foregroundStyle(selected ? Color.accentColor : Color.onSurface)
-                        .fixedSize()
-                }
-                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
+            ChoiceLabel(word: word, isSelected: selected)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(aspect.title): \(word)")

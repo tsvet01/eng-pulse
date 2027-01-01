@@ -20,8 +20,7 @@ private struct BriefSectionView: View {
         VStack(alignment: .leading, spacing: 6) {
             if let title = section.title {
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.onSurfaceVariant)
+                    .textStyle(.small)
                     .accessibilityAddTraits(.isHeader)
             }
 
@@ -30,9 +29,8 @@ private struct BriefSectionView: View {
                 Text(text).briefHeadline(isHeader: section.title == nil)
             case .text(let text):
                 Text(text)
-                    .font(.body)
-                    .lineSpacing(5)
-                    .foregroundStyle(Color.onSurface)
+                    .textStyle(.body)
+                    .lineSpacing(DesignTokens.lineSpacing)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             case .markdown(let markdown):
@@ -46,8 +44,7 @@ private struct BriefSectionView: View {
 extension View {
     /// The large text at the top of the reader. It is a heading only when nothing above it names it.
     func briefHeadline(isHeader: Bool = true) -> some View {
-        font(.system(.title2, design: .serif, weight: .semibold))
-            .foregroundStyle(Color.onSurface)
+        textStyle(.title)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(isHeader ? .isHeader : [])
     }
