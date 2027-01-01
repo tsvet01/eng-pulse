@@ -557,7 +557,7 @@ final class PilotReaderIntegrationTests: XCTestCase {
     }
 
     @MainActor
-    func testPagesOpenAndCloseWithTheSameFastSlide() async throws {
+    func testPagesOpenAndCloseWithAFastSlide() async throws {
         final class Box: ObservableObject { @Published var path = NavigationPath() }
         struct Screen: View {
             @ObservedObject var box: Box
@@ -598,14 +598,14 @@ final class PilotReaderIntegrationTests: XCTestCase {
             let opening = try await watch(open)
             XCTAssertEqual(navigation.viewControllers.count, 2, name)
             XCTAssertFalse(opening.standard, name)
-            XCTAssertEqual(opening.quick?.duration, QuickPageController.duration, name)
+            XCTAssertEqual(opening.quick?.duration, QuickPageController.openingTime, name)
             XCTAssertEqual(opening.quick?.subtype, .fromRight, name)
 
             let back = try XCTUnwrap(navigation.topViewController?.navigationItem.backAction, name)
             let closing = try await watch { back.performWithSender(nil, target: nil) }
             XCTAssertEqual(navigation.viewControllers.count, 1, name)
             XCTAssertFalse(closing.standard, name)
-            XCTAssertEqual(closing.quick?.duration, opening.quick?.duration, name)
+            XCTAssertEqual(closing.quick?.duration, QuickPageController.closingTime, name)
             XCTAssertEqual(closing.quick?.subtype, .fromLeft, name)
             XCTAssertTrue(box.path.isEmpty, "\(name): the app knows the page was closed, so it can be opened again")
         }

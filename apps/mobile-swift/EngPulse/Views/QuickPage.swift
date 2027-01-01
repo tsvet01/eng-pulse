@@ -26,29 +26,31 @@ private struct QuickPageAnchor: UIViewControllerRepresentable {
 }
 
 final class QuickPageController: UIViewController {
-    static let duration: TimeInterval = 0.2
+    /// Shorter, so both look equally fast: a new page is built first, and slows down in full view.
+    static let openingTime: TimeInterval = 0.14
+    static let closingTime: TimeInterval = 0.2
     private var isShown = false
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         guard !isShown, let page else { return }
         isShown = true
-        if !animated { slide(.moveIn, .fromRight) }
+        if !animated { slide(.moveIn, .fromRight, Self.openingTime) }
         // Replaces only the button's slide. Swiping back still follows the finger.
         page.navigationItem.backAction = UIAction { [weak self] _ in self?.close() }
     }
 
     private func close() {
         guard let navigationController, navigationController.topViewController === page else { return }
-        slide(.reveal, .fromLeft)
+        slide(.reveal, .fromLeft, Self.closingTime)
         navigationController.popViewController(animated: false)
     }
 
-    private func slide(_ type: CATransitionType, _ side: CATransitionSubtype) {
+    private func slide(_ type: CATransitionType, _ side: CATransitionSubtype, _ duration: TimeInterval) {
         let slide = CATransition()
         slide.type = UIAccessibility.isReduceMotionEnabled ? .fade : type
         slide.subtype = side
-        slide.duration = Self.duration
+        slide.duration = duration
         slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
         navigationController?.view.layer.add(slide, forKey: kCATransition)
     }
