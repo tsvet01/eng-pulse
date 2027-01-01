@@ -94,15 +94,19 @@ final class TTSRecoveryTests: XCTestCase {
     }
 
     func testUnplayableFileIsRemovedAndUsesTheOnDeviceVoice() async throws {
-        makeService(player: AudioPlayerService())
-        _ = try await cache.saveAudio(PlaybackTransport.file, for: audio)
-        let playing = expectPlaying()
-        service.startSpeaking("Article A", audio: audio, articleUrl: "fixture:A")
-        await fulfillment(of: [playing], timeout: 2)
-        XCTAssertEqual(speech.spoken, ["Article A"])
-        XCTAssertNil(service.errorMessage)
-        let cached = await cache.audioURL(for: audio)
-        XCTAssertNil(cached, "The next attempt must download a new copy")
+        for (name, file) in [("not audio", PlaybackTransport.file), ("refused", try AudioPlayerRecoveryTests.refusedFile())] {
+            speech = SpeechSpy()
+            makeService(player: AudioPlayerService())
+            let audio = BriefAudio.fixture(file)
+            _ = try await cache.saveAudio(file, for: audio)
+            let playing = expectPlaying()
+            service.startSpeaking("Article A", audio: audio, articleUrl: "fixture:A")
+            await fulfillment(of: [playing], timeout: 2)
+            XCTAssertEqual(speech.spoken, ["Article A"], name)
+            XCTAssertNil(service.errorMessage, name)
+            let cached = await cache.audioURL(for: audio)
+            XCTAssertNil(cached, "The next attempt must download a new copy (\(name))")
+        }
     }
 
     func testRetryAfterTheOnDeviceVoiceTriesTheFileAgain() async {

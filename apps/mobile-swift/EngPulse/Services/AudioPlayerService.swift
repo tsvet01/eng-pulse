@@ -67,7 +67,9 @@ class AudioPlayerService: NSObject, ObservableObject {
             player.enableRate = true
             player.rate = Float(rate)
         }
-        guard player.prepareToPlay(), player.play() else {
+        // With a working session, only a bad file fails to prepare.
+        guard player.prepareToPlay() || sessionError != nil else { throw CocoaError(.fileReadCorruptFile) }
+        guard player.play() else {
             throw PlaybackError.unavailable(code: sessionError)
         }
         audioPlayer = player
