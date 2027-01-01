@@ -145,10 +145,11 @@ final class PilotReaderIntegrationTests: XCTestCase {
         let second = CacheService(directory: root.appendingPathComponent("b"))
         let key = UUID().uuidString
         try await first.cacheContent("account-a", for: key)
-        try await first.cacheAudio(Data([1, 2, 3]), for: key)
+        let file = BriefAudio.fixture(Data([1, 2, 3]))
+        _ = try await first.saveAudio(Data([1, 2, 3]), for: file)
         try await first.cacheSummaries([.preview])
         let content = await second.getCachedContent(for: key)
-        let audio = await second.getCachedAudioURL(for: key)
+        let audio = await second.audioURL(for: file)
         let list = try await second.getCachedSummaries()
         XCTAssertNil(content)
         XCTAssertNil(audio)

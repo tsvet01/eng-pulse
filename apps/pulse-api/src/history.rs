@@ -1,7 +1,10 @@
 //! Silent, atomic import of already-published engineering briefs.
-use crate::db::{briefs::BriefRow, outbox};
+use crate::db::{
+    briefs::{self, BriefRow},
+    outbox,
+};
 use chrono::{DateTime, Days, NaiveDate, Utc};
-use pulse_core::Brief;
+use pulse_core::{Brief, BriefAudio};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use std::{collections::BTreeMap, time::Duration};
@@ -32,6 +35,8 @@ struct ManifestEntry {
     model: Option<String>,
     eval_score: Option<f64>,
     format: Option<String>,
+    /// Checked when used: a bad record must not stop the brief.
+    audio: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Serialize)]
@@ -43,6 +48,7 @@ pub struct ImportReport {
     pub inserted: usize,
     pub unchanged: usize,
     pub verified: usize,
+    pub audio_updated: usize,
 }
 
 impl PublicArchive {
@@ -238,6 +244,11 @@ impl PublicArchive {
                 article_title: entry.title.clone(),
                 model: entry.model.clone(),
                 eval_score: entry.eval_score,
+                audio: entry
+                    .audio
+                    .clone()
+                    .and_then(|audio| serde_json::from_value::<BriefAudio>(audio).ok())
+                    .filter(|audio| audio.is_valid_for(&entry.date, self.base.as_str())),
             });
         }
         // A concurrent publication must not mix two manifest snapshots.
@@ -307,6 +318,7 @@ async fn import_inner(
         inserted: 0,
         unchanged: 0,
         verified: 0,
+        audio_updated: 0,
     };
     let today = Utc::now().date_naive();
     for brief in &briefs {
@@ -317,7 +329,7 @@ async fn import_inner(
             .bind(feed_id).bind(date).bind(&brief.format).bind(&brief.payload).bind(&brief.article_url)
             .bind(&brief.article_title).bind(&brief.model).bind(brief.eval_score)
             .execute(&mut *tx).await.map_err(|_| format!("could not import brief for {date}"))?;
-        let stored: BriefRow = sqlx::query_as("select feed_id,date,format,payload,article_url,article_title,model,eval_score from briefs where feed_id=$1 and date=$2 for share")
+        let stored: BriefRow = sqlx::query_as("select feed_id,date,format,payload,article_url,article_title,model,eval_score,audio from briefs where feed_id=$1 and date=$2 for share")
             .bind(feed_id).bind(date).fetch_one(&mut *tx).await.map_err(|_| format!("could not verify brief for {date}"))?;
         if stored.format != brief.format
             || stored.payload != brief.payload
@@ -334,6 +346,12 @@ async fn import_inner(
             outbox::enqueue(&mut tx, feed_id, date, today, push_enabled)
                 .await
                 .map_err(|_| format!("could not enqueue notifications for {date}"))?;
+        }
+        if let Some(audio) = &brief.audio {
+            let changed = briefs::set_audio(&mut tx, feed_id, date, audio)
+                .await
+                .map_err(|_| format!("could not store audio for {date}"))?;
+            report.audio_updated += usize::from(changed);
         }
         report.inserted += result.rows_affected() as usize;
         report.unchanged += usize::from(result.rows_affected() == 0);

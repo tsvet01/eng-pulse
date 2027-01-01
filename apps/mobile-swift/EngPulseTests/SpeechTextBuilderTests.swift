@@ -54,4 +54,19 @@ final class SpeechTextBuilderTests: XCTestCase {
         """
         XCTAssertEqual(SpeechTextBuilder.speechText(for: summary(), content: json), json)
     }
+
+    /// The daily job speaks the same words as the on-device voice.
+    func testSpeechTextMatchesTheContract() throws {
+        struct Case: Decodable { let text: String }
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("docs/contracts/speech_text.json"))
+        let cases = try JSONDecoder().decode([Case].self, from: data)
+        let rows = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        XCTAssertFalse(rows.isEmpty)
+        for (row, expected) in zip(rows, cases) {
+            let payload = try JSONSerialization.data(withJSONObject: XCTUnwrap(row["payload"]))
+            let text = SpeechTextBuilder.speechText(for: summary(format: "insight-brief-v3"), content: String(decoding: payload, as: UTF8.self))
+            XCTAssertEqual(TextCleaner.cleanForSpeech(text), expected.text)
+        }
+    }
 }

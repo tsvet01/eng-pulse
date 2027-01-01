@@ -17,7 +17,7 @@ eng-pulse.tsvetkov.org {
 			<title>Eng Pulse privacy policy</title>
 			<style>body { font: 1.05rem/1.6 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1.25rem }</style>
 			<h1>Eng Pulse privacy policy</h1>
-			<p>Last updated 29 December 2026</p>
+			<p>Last updated 1 January 2027</p>
 			<p>Eng Pulse is a daily engineering brief run by Anton Tsvetkov. This page explains what the iPhone app collects, why, and how to delete it.</p>
 			<h2>What we store</h2>
 			<ul>
@@ -31,7 +31,7 @@ eng-pulse.tsvetkov.org {
 			<li><strong>Supabase</strong> (Germany) runs sign-in, and <strong>Resend</strong>, a US company, delivers sign-in emails.</li>
 			<li><strong>Hetzner</strong> (Germany) hosts our server and database.</li>
 			<li><strong>Google Cloud</strong> stores our backups in Germany.</li>
-			<li><strong>Google Text-to-Speech</strong> reads briefs aloud. When you play audio, your phone sends it the brief's text, without your account details. Google may process this outside Europe.</li>
+			<li><strong>Google Cloud</strong> also stores brief audio. When you play a brief, your phone downloads the file from Google, without your account details. Google may process this outside Europe.</li>
 			<li><strong>Apple</strong> provides Sign in with Apple, notifications and TestFlight. Feedback and crash reports you share through TestFlight reach us through Apple.</li>
 			</ul>
 			<p>Services your phone connects to can see its IP address. Briefs are written by AI from public articles; your account, ratings and interests are not sent to AI providers.</p>

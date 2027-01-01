@@ -22,8 +22,7 @@
 		A1000009 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A2000009 /* Assets.xcassets */; };
 		A100000A /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000B /* NotificationService.swift */; };
 		A100000D /* TTSService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000D /* TTSService.swift */; };
-		A100000E /* TTSConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000E /* TTSConfiguration.swift */; };
-		A100000F /* CloudTTSService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000F /* CloudTTSService.swift */; };
+		A100000F /* BriefAudioLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000F /* BriefAudioLoader.swift */; };
 		A1000010 /* AudioPlayerService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000010A /* AudioPlayerService.swift */; };
 		B1000001 /* MarkdownContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000001 /* MarkdownContentView.swift */; };
 		B1000003 /* MarkdownRendererTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2000003 /* MarkdownRendererTests.swift */; };
@@ -65,6 +64,7 @@
 		AC100008 /* PilotKeychainTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC200008 /* PilotKeychainTests.swift */; };
 		AC100009 /* PilotFeedReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC200009 /* PilotFeedReader.swift */; };
 		AC100010 /* PilotReaderIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC200010 /* PilotReaderIntegrationTests.swift */; };
+		AC100011 /* BriefAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC200011 /* BriefAudio.swift */; };
 		PC100001 /* PlaybackChromeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PC200001 /* PlaybackChromeTests.swift */; };
 		F10001A1 /* TextStyleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10001A2 /* TextStyleTests.swift */; };
 		F1000111 /* BriefListTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000112 /* BriefListTests.swift */; };
@@ -72,6 +72,7 @@
 		RMT100001 /* ReaderModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = RMT100002 /* ReaderModelTests.swift */; };
 		BTT100001 /* BriefTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BTT100002 /* BriefTextTests.swift */; };
 		AD100001 /* AudioCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD200001 /* AudioCacheTests.swift */; };
+		AD100002 /* BriefAudioLoaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD200002 /* BriefAudioLoaderTests.swift */; };
 		FB100001 /* PilotFeedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB200001 /* PilotFeedback.swift */; };
 		FC100001 /* PilotPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC200001 /* PilotPreferences.swift */; };
 		AC1000020000000000000001 /* PilotAccountViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2000020000000000000001 /* PilotAccountViews.swift */; };
@@ -107,8 +108,7 @@
 		A200000B /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
 		A200000C /* EngPulse.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = EngPulse.entitlements; sourceTree = "<group>"; };
 		A200000D /* TTSService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TTSService.swift; sourceTree = "<group>"; };
-		A200000E /* TTSConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TTSConfiguration.swift; sourceTree = "<group>"; };
-		A200000F /* CloudTTSService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudTTSService.swift; sourceTree = "<group>"; };
+		A200000F /* BriefAudioLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BriefAudioLoader.swift; sourceTree = "<group>"; };
 		A2000010 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A2000010A /* AudioPlayerService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlayerService.swift; sourceTree = "<group>"; };
 		A3000001 /* EngPulse.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = EngPulse.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -153,6 +153,7 @@
 		AC200007 /* PilotSignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/PilotSignInView.swift; sourceTree = "<group>"; };
 		AC200008 /* PilotKeychainTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotKeychainTests.swift; sourceTree = "<group>"; };
 		AC200009 /* PilotFeedReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pilot/PilotFeedReader.swift; sourceTree = "<group>"; };
+		AC200011 /* BriefAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pilot/BriefAudio.swift; sourceTree = "<group>"; };
 		AC200010 /* PilotReaderIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotReaderIntegrationTests.swift; sourceTree = "<group>"; };
 		PC200001 /* PlaybackChromeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackChromeTests.swift; sourceTree = "<group>"; };
 		F10001A2 /* TextStyleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextStyleTests.swift; sourceTree = "<group>"; };
@@ -161,6 +162,7 @@
 		RMT100002 /* ReaderModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderModelTests.swift; sourceTree = "<group>"; };
 		BTT100002 /* BriefTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BriefTextTests.swift; sourceTree = "<group>"; };
 		AD200001 /* AudioCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioCacheTests.swift; sourceTree = "<group>"; };
+		AD200002 /* BriefAudioLoaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BriefAudioLoaderTests.swift; sourceTree = "<group>"; };
 		FB200001 /* PilotFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pilot/PilotFeedback.swift; sourceTree = "<group>"; };
 		FC200001 /* PilotPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pilot/PilotPreferences.swift; sourceTree = "<group>"; };
 		AC2000020000000000000001 /* PilotAccountViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/PilotAccountViews.swift; sourceTree = "<group>"; };
@@ -214,6 +216,7 @@
 				AC2000020000000000000001 /* PilotAccountViews.swift */,
 				FC200002 /* PilotPreferencesView.swift */,
 				AC200009 /* PilotFeedReader.swift */,
+				AC200011 /* BriefAudio.swift */,
 				F1000092 /* PilotReadStore.swift */,
 				AC200003 /* PilotAPIClient.swift */,
 				AC200002 /* PilotAuthClient.swift */,
@@ -279,7 +282,6 @@
 			isa = PBXGroup;
 			children = (
 				A2000006 /* Summary.swift */,
-				A200000E /* TTSConfiguration.swift */,
 				F2000001 /* InsightBrief.swift */,
 			);
 			path = Models;
@@ -293,7 +295,7 @@
 				A2000010A /* AudioPlayerService.swift */,
 				A2000008 /* CacheService.swift */,
 				3AA66F112F65A28B009104BA /* FeedbackService.swift */,
-				A200000F /* CloudTTSService.swift */,
+				A200000F /* BriefAudioLoader.swift */,
 				D2000001 /* LocalTTSService.swift */,
 				A200000B /* NotificationService.swift */,
 				N2000001 /* NowPlayingService.swift */,
@@ -321,6 +323,7 @@
 				RMT100002 /* ReaderModelTests.swift */,
 				BTT100002 /* BriefTextTests.swift */,
 				AD200001 /* AudioCacheTests.swift */,
+				AD200002 /* BriefAudioLoaderTests.swift */,
 				CC200001 /* TTSRecoveryTests.swift */,
 				CC200002 /* AudioPlayerRecoveryTests.swift */,
 			);
@@ -443,6 +446,7 @@
 				AC1000020000000000000001 /* PilotAccountViews.swift in Sources */,
 				FC100002 /* PilotPreferencesView.swift in Sources */,
 				AC100009 /* PilotFeedReader.swift in Sources */,
+				AC100011 /* BriefAudio.swift in Sources */,
 				F1000091 /* PilotReadStore.swift in Sources */,
 				AC100003 /* PilotAPIClient.swift in Sources */,
 				AC100002 /* PilotAuthClient.swift in Sources */,
@@ -456,8 +460,7 @@
 				A1000008 /* CacheService.swift in Sources */,
 				A100000A /* NotificationService.swift in Sources */,
 				A100000D /* TTSService.swift in Sources */,
-				A100000E /* TTSConfiguration.swift in Sources */,
-				A100000F /* CloudTTSService.swift in Sources */,
+				A100000F /* BriefAudioLoader.swift in Sources */,
 				A1000010 /* AudioPlayerService.swift in Sources */,
 				B1000001 /* MarkdownContentView.swift in Sources */,
 				3AA66F122F65A28B009104BA /* FeedbackService.swift in Sources */,
@@ -504,6 +507,7 @@
 				RMT100001 /* ReaderModelTests.swift in Sources */,
 				BTT100001 /* BriefTextTests.swift in Sources */,
 				AD100001 /* AudioCacheTests.swift in Sources */,
+				AD100002 /* BriefAudioLoaderTests.swift in Sources */,
 				CC100001 /* TTSRecoveryTests.swift in Sources */,
 				CC100002 /* AudioPlayerRecoveryTests.swift in Sources */,
 			);

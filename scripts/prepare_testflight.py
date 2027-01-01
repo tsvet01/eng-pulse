@@ -18,7 +18,6 @@ REQUIRED_SECRETS = (
     "APP_STORE_CONNECT_API_KEY",
     "SUPABASE_PUBLISHABLE_KEY",
 )
-OPTIONAL_SECRETS = ("GOOGLE_CLOUD_TTS_API_KEY",)
 PLACEHOLDERS = {
     "YOUR_PUBLISHABLE_KEY",
     "YOUR_API_KEY",
@@ -81,11 +80,9 @@ def include_carplay_enabled(value):
     raise ConfigError("INCLUDE_CARPLAY must be true or false")
 
 
-def _app_setting(name, value, required):
+def _app_setting(name, value):
     if value is None or value == "":
-        if required:
-            raise ConfigError(f"Missing {name}")
-        return ""
+        raise ConfigError(f"Missing {name}")
     if not isinstance(value, str) or value in PLACEHOLDERS or not APP_VALUE_RE.fullmatch(value):
         raise ConfigError(f"{name} is missing or has unsupported characters")
     return value
@@ -144,7 +141,7 @@ def _assignment(name, value):
 
 
 def prepare(app_dir, key_dir, export_options, result, *, key_id, issuer_id, api_key,
-            supabase_key, tts_key, build_number, run_number, include_carplay):
+            supabase_key, build_number, run_number, include_carplay):
     app_dir = Path(app_dir)
     key_dir = Path(key_dir)
     key_id = (key_id or "").strip().upper()
@@ -156,8 +153,7 @@ def prepare(app_dir, key_dir, export_options, result, *, key_id, issuer_id, api_
     pem = decode_api_key(api_key)
     number = resolve_build_number(build_number, run_number)
     carplay = include_carplay_enabled(include_carplay)
-    supabase = _app_setting("SUPABASE_PUBLISHABLE_KEY", supabase_key, required=True)
-    tts = _app_setting("GOOGLE_CLOUD_TTS_API_KEY", tts_key, required=False)
+    supabase = _app_setting("SUPABASE_PUBLISHABLE_KEY", supabase_key)
     project = app_dir / "EngPulse.xcodeproj" / "project.pbxproj"
     entitlements = app_dir / "EngPulse" / "EngPulse.entitlements"
     firebase_ci = app_dir / "GoogleService-Info.plist.ci"
@@ -172,7 +168,6 @@ def prepare(app_dir, key_dir, export_options, result, *, key_id, issuer_id, api_
     secrets = (
         "// Written for this TestFlight run. Gitignored.\n"
         f"SUPABASE_PUBLISHABLE_KEY = {supabase}\n"
-        f"GOOGLE_CLOUD_TTS_API_KEY = {tts}\n"
     )
     write_private(app_dir / "Secrets.xcconfig", secrets)
     firebase_dest = app_dir / "EngPulse" / "GoogleService-Info.plist"
@@ -208,7 +203,6 @@ def main(argv):
             issuer_id=os.environ.get("APP_STORE_CONNECT_ISSUER_ID", ""),
             api_key=os.environ.get("APP_STORE_CONNECT_API_KEY", ""),
             supabase_key=os.environ.get("SUPABASE_PUBLISHABLE_KEY", ""),
-            tts_key=os.environ.get("GOOGLE_CLOUD_TTS_API_KEY", ""),
             build_number=os.environ.get("BUILD_NUMBER_INPUT", ""),
             run_number=os.environ.get("RUN_NUMBER", ""),
             include_carplay=os.environ.get("INCLUDE_CARPLAY", "false"),

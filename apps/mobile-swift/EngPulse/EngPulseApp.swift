@@ -237,7 +237,7 @@ class AppState: ObservableObject {
     private func pilotSummary(_ row: PilotBriefSummary) -> Summary {
         Summary(date: row.date, url: "eng-pulse://\(scope ?? "")/engineering/\(row.date)",
             title: row.title, summarySnippet: row.snippet, originalUrl: row.articleURL,
-            model: row.model, evalScore: row.evalScore, format: "insight-brief-v3")
+            model: row.model, evalScore: row.evalScore, format: "insight-brief-v3", audio: row.audio)
     }
 
     func invalidate() {

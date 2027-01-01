@@ -2,6 +2,7 @@ use crate::{
     auth::extractors::ServiceToken,
     db::{briefs, feedback, feeds, outbox, runs},
     error::ApiError,
+    history::GCS_ROOT,
     state::AppState,
 };
 use axum::{
@@ -69,12 +70,15 @@ async fn list_feeds(
 async fn ingest_brief(
     State(s): State<AppState>,
     _t: ServiceToken,
-    Json(b): Json<Brief>,
+    Json(mut b): Json<Brief>,
 ) -> Result<Json<Value>, ApiError> {
     if b.format != "insight-brief-v3" {
         return Err(ApiError::BadRequest("unsupported brief format".into()));
     }
     let date = parse_date(&b.date)?;
+    b.audio = b
+        .audio
+        .filter(|audio| audio.is_valid_for(&b.date, GCS_ROOT));
     let feed_id = briefs::feed_id_by_slug(&s.pool, &b.feed_slug)
         .await?
         .ok_or(ApiError::NotFound("feed"))?;

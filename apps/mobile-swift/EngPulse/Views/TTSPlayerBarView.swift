@@ -66,6 +66,7 @@ struct TTSPlayerBarView: View {
     let title: String
     let currentTime: String
     let duration: String
+    var isOnDeviceVoice: Bool = false
     let onToggle: () -> Void
     let onStop: () -> Void
     let onSkipBack: () -> Void
@@ -88,6 +89,10 @@ struct TTSPlayerBarView: View {
 
             if hasSeek {
                 timestamps
+            } else if isOnDeviceVoice {
+                Text("On-device voice")
+                    .textStyle(.small)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             transport(hasSeek: hasSeek)
@@ -245,6 +250,7 @@ struct ActivePlaybackBar: View {
             title: chrome.title,
             currentTime: tts.currentTimeFormatted,
             duration: tts.durationFormatted,
+            isOnDeviceVoice: tts.isUsingOnDeviceVoice,
             onToggle: onToggle,
             onStop: { tts.stop() },
             onSkipBack: { tts.skipBackward() },

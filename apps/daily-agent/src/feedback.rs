@@ -116,6 +116,7 @@ mod tests {
             prompt_version: None,
             eval_score: None,
             format: None,
+            audio: None,
         }];
         let ctx = build_selection_context(&feedback, &manifest);
         assert!(ctx.is_some());

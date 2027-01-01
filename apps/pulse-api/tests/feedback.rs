@@ -666,14 +666,12 @@ async fn historic_backfill_keeps_originals_tombstones_and_collision_revisions_on
     .fetch_one(&pool)
     .await
     .unwrap();
-    let migration = migrations
-        .iter()
-        .find(|m| m.version == 7)
-        .expect("canonical feedback migration is required");
-    sqlx::raw_sql(migration.sql.clone())
-        .execute(&pool)
-        .await
-        .unwrap();
+    for migration in migrations.iter().filter(|m| m.version > 6) {
+        sqlx::raw_sql(migration.sql.clone())
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
     let (_jwks, url) = jwks_mock().await;
     let app = app(pool.clone(), &url);
     let relevance = stable_path(article, "relevance", None);

@@ -27,13 +27,20 @@ struct PilotBriefSummary: Codable, Equatable, Sendable {
     let snippet: String
     let model: String?
     let evalScore: Double?
+    var audio: BriefAudio? = nil
     enum CodingKeys: String, CodingKey {
-        case date, snippet, model
+        case date, snippet, model, audio
         case title = "article_title", articleURL = "article_url", evalScore = "eval_score"
     }
 }
 
 extension PilotBriefSummary {
+    /// Audio is often added after the text, so only a change from one file to another counts.
+    func replaces(_ old: PilotBriefSummary) -> Bool {
+        guard date == old.date else { return false }
+        if let audio, let oldAudio = old.audio, audio.id != oldAudio.id { return true }
+        return title != old.title || articleURL != old.articleURL || snippet != old.snippet
+    }
     static func validDate(_ date: String) -> Bool {
         guard date.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil else { return false }
         let formatter = DateFormatter()
@@ -98,7 +105,15 @@ actor PilotFeedStore {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try data.write(to: directory.appendingPathComponent(file), options: .atomic)
     }
-    func save(_ items: [PilotBriefSummary]) throws { try write(JSONEncoder().encode(items), file: "briefs.json") }
+    /// Drops the saved text of a replaced brief first, so it cannot be shown with the new audio.
+    func save(_ items: [PilotBriefSummary]) throws {
+        let saved = (try? summaries()) ?? []
+        for item in items where saved.contains(where: { item.replaces($0) }) {
+            let text = directory.appendingPathComponent("\(item.date).json")
+            if FileManager.default.fileExists(atPath: text.path) { try FileManager.default.removeItem(at: text) }
+        }
+        try write(JSONEncoder().encode(items), file: "briefs.json")
+    }
     func summaries() throws -> [PilotBriefSummary]? {
         let file = directory.appendingPathComponent("briefs.json")
         guard FileManager.default.fileExists(atPath: file.path) else { return nil }

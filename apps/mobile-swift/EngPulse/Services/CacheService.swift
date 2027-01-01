@@ -1,5 +1,4 @@
 import Foundation
-import CryptoKit
 
 // MARK: - Cache Service
 actor CacheService {
@@ -90,60 +89,32 @@ actor CacheService {
         return suffix.isEmpty ? "default" : suffix
     }
 
-    // MARK: - Audio Cache (TTS)
+    // MARK: - Audio Cache
 
-    /// Cache audio data for TTS
-    func cacheAudio(_ audioData: Data, for cacheKey: String) async throws {
+    /// The saved file, if this audio was downloaded before.
+    func audioURL(for audio: BriefAudio) -> URL? {
+        guard let file = audioFile(for: audio), fileManager.fileExists(atPath: file.path) else { return nil }
+        return file
+    }
+
+    func saveAudio(_ data: Data, for audio: BriefAudio) throws -> URL {
+        guard let file = audioFile(for: audio) else { throw CocoaError(.fileWriteInvalidFileName) }
         ensureDirectoryExists()
-        let fileExtension = Self.isWAV(audioData) ? "wav" : "mp3"
-        let audioFile = audioFile(for: cacheKey, extension: fileExtension)
-        try audioData.write(to: audioFile, options: .atomic)
-        let oldFile = self.audioFile(for: cacheKey, extension: fileExtension == "wav" ? "mp3" : "wav")
-        if fileManager.fileExists(atPath: oldFile.path) {
-            try fileManager.removeItem(at: oldFile)
-        }
+        try data.write(to: file, options: .atomic)
+        return file
     }
 
-    /// Get cached audio URL if it exists
-    func getCachedAudioURL(for cacheKey: String) async -> URL? {
-        let wavFile = audioFile(for: cacheKey, extension: "wav")
-        if fileManager.fileExists(atPath: wavFile.path) { return wavFile }
-        let mp3File = audioFile(for: cacheKey, extension: "mp3")
-        guard let file = try? FileHandle(forReadingFrom: mp3File) else { return nil }
-        defer { try? file.close() }
-        guard let header = try? file.read(upToCount: 12) else { return nil }
-        guard Self.isWAV(header) else { return mp3File }
-
-        // Older builds saved multi-chunk WAV speech with an MP3 extension.
-        do {
-            try fileManager.moveItem(at: mp3File, to: wavFile)
-            return wavFile
-        } catch {
-            return nil
-        }
+    func removeAudio(for audio: BriefAudio) {
+        guard let file = audioFile(for: audio) else { return }
+        try? fileManager.removeItem(at: file)
     }
 
-    private func audioFile(for cacheKey: String, extension fileExtension: String) -> URL {
-        cacheDirectory.appendingPathComponent("audio_\(cacheKey).\(fileExtension)")
+    private func audioFile(for audio: BriefAudio) -> URL? {
+        guard audio.isTrusted else { return nil }
+        return cacheDirectory.appendingPathComponent("audio_\(audio.id).flac")
     }
 
-    private static func isWAV(_ data: Data) -> Bool {
-        data.count >= 12 && data.prefix(4) == Data("RIFF".utf8) &&
-            data.dropFirst(8).prefix(4) == Data("WAVE".utf8)
-    }
-
-    /// Generate cache key from text and TTS configuration string
-    func generateAudioCacheKey(text: String, configKey: String) -> String {
-        // Use stable SHA256 hash instead of hashValue which changes per app launch
-        let combined = "\(text)_\(configKey)"
-        let data = Data(combined.utf8)
-        let hash = SHA256.hash(data: data)
-        // Take first 8 bytes for compact key
-        let hashPrefix = hash.prefix(8).map { String(format: "%02x", $0) }.joined()
-        return "\(hashPrefix)_\(configKey)"
-    }
-
-    /// Clean up old audio cache files (keep most recent)
+    /// Keep the newest files, and none of the formats older builds saved.
     func cleanupOldAudio(keepCount: Int = 20) async {
         guard let contents = try? fileManager.contentsOfDirectory(
             at: cacheDirectory,
@@ -151,7 +122,9 @@ actor CacheService {
             options: [.skipsHiddenFiles]
         ) else { return }
 
-        let audioFiles = contents.filter { $0.lastPathComponent.hasPrefix("audio_") }
+        let saved = contents.filter { $0.lastPathComponent.hasPrefix("audio_") }
+        for file in saved where file.pathExtension != "flac" { try? fileManager.removeItem(at: file) }
+        let audioFiles = saved.filter { $0.pathExtension == "flac" }
 
         guard audioFiles.count > keepCount else { return }
 

@@ -23,7 +23,7 @@ struct ListenButton: View {
     private var label: String {
         guard isThisBrief else { return tts.state == .stopped ? "Listen to summary" : "Play this article" }
         switch tts.state {
-        case .loading: return "Generating audio"
+        case .loading: return "Loading audio"
         case .playing: return "Pause audio"
         case .paused: return "Resume audio"
         case .stopped: return "Listen to summary"
@@ -36,6 +36,7 @@ extension TTSService {
     func toggle(_ summary: Summary, content: String) {
         togglePlayPause(
             SpeechTextBuilder.speechText(for: summary, content: content),
+            audio: summary.audio,
             articleUrl: summary.url,
             articleTitle: summary.title
         )
