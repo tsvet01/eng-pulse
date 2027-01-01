@@ -46,6 +46,7 @@ mod tests {
             article_title: "Title".into(),
             model: None,
             eval_score: None,
+            audio: None,
         }
     }
 

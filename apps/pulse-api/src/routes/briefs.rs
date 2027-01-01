@@ -93,7 +93,7 @@ async fn get_one(
             article_title: row.article_title,
             model: row.model,
             eval_score: row.eval_score,
-            audio: None,
+            audio: row.audio.map(|audio| audio.0),
         },
     }))
 }
