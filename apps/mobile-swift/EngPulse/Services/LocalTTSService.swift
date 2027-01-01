@@ -8,7 +8,7 @@ import Combine
 class LocalTTSService: NSObject, ObservableObject {
     private let synthesizer = AVSpeechSynthesizer()
     private var currentTextLength: Int = 0
-    private var sessionConfigured = false
+    private let activateSession: () throws -> Void
 
     @Published var isPlaying: Bool = false
     @Published var progress: Double = 0.0
@@ -17,16 +17,16 @@ class LocalTTSService: NSObject, ObservableObject {
     /// callers can distinguish completion from interruption.
     var onSpeechFinished: (() -> Void)?
 
-    override init() {
+    init(activateSession: @escaping () throws -> Void = AudioPlayerService.activatePlaybackSession) {
+        self.activateSession = activateSession
         super.init()
         synthesizer.delegate = self
     }
 
-    private func ensureAudioSession() {
-        guard !sessionConfigured else { return }
+    /// Runs on every start and resume, because a phone call can end the session.
+    private func prepareSession() {
         do {
-            try AudioPlayerService.activatePlaybackSession()
-            sessionConfigured = true
+            try activateSession()
         } catch {
             print("Audio session configuration error: \(error)")
         }
@@ -36,7 +36,7 @@ class LocalTTSService: NSObject, ObservableObject {
 
     func speak(text: String, rate: Double) {
         synthesizer.stopSpeaking(at: .immediate)
-        ensureAudioSession()
+        prepareSession()
 
         let utterance = AVSpeechUtterance(string: text)
         utterance.rate = Float(rate)
@@ -55,6 +55,7 @@ class LocalTTSService: NSObject, ObservableObject {
     }
 
     func resume() {
+        prepareSession()
         synthesizer.continueSpeaking()
         isPlaying = true
     }

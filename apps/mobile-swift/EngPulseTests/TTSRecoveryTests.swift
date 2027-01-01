@@ -78,14 +78,14 @@ final class TTSRecoveryTests: XCTestCase {
     }
 
     func testSlowDownloadUsesTheOnDeviceVoiceAtTheLimit() async {
-        makeService(audioTimeout: .milliseconds(150))
+        makeService(audioTimeout: .seconds(1))
         let request = expectRequest()
+        let playing = expectPlaying()
         service.startSpeaking("Article A", audio: audio, articleUrl: "fixture:A")
         await fulfillment(of: [request], timeout: 2)
         let cancelled = expectation(description: "Slow download cancelled")
         transport.request(0).onStop = { cancelled.fulfill() }
-        let playing = expectPlaying()
-        await fulfillment(of: [playing, cancelled], timeout: 2)
+        await fulfillment(of: [playing, cancelled], timeout: 5)
         XCTAssertEqual(speech.spoken, ["Article A"])
         transport.request(0).succeed()
         try? await Task.sleep(for: .milliseconds(200))

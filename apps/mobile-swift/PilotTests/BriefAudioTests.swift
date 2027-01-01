@@ -51,6 +51,35 @@ final class BriefAudioTests: XCTestCase {
         for changes in bad { XCTAssertFalse(try audio(changes).isTrusted, "\(changes)") }
     }
 
+    func testReplacedBriefDropsItsSavedText() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PilotFeedStore(root: root, identity: UUID(), user: UUID())
+        func row(_ title: String = "T", url: String = "https://e.com", snippet: String = "s", audio: BriefAudio?) -> PilotBriefSummary {
+            PilotBriefSummary(date: "2026-09-01", title: title, articleURL: url, snippet: snippet, model: nil, evalScore: nil, audio: audio)
+        }
+        let first = try audio(), second = try audio(["id": "2026-09-01-fedcba9876543210"])
+        let cases: [(String, PilotBriefSummary, PilotBriefSummary, Bool)] = [
+            ("unchanged", row(audio: first), row(audio: first), true),
+            ("audio added later", row(audio: nil), row(audio: first), true),
+            ("audio gone", row(audio: first), row(audio: nil), true),
+            ("other title", row(audio: first), row("U", audio: first), false),
+            ("other article", row(audio: first), row(url: "https://f.com", audio: first), false),
+            ("other snippet", row(audio: first), row(snippet: "t", audio: first), false),
+            ("other audio", row(audio: first), row(audio: second), false)
+        ]
+        for (name, old, new, kept) in cases {
+            try await store.save([old])
+            try await store.save("old text", date: old.date)
+            try await store.save("other day", date: "2026-08-31")
+            try await store.save([new])
+            let text = try await store.content(date: old.date)
+            XCTAssertEqual(text, kept ? "old text" : nil, name)
+            let other = try await store.content(date: "2026-08-31")
+            XCTAssertEqual(other, "other day", name)
+        }
+    }
+
     func testSavedListKeepsAudio() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
