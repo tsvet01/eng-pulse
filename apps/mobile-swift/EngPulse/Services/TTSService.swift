@@ -12,6 +12,13 @@ enum TTSState {
     case paused
 }
 
+/// Where the sound comes from, shown to testers.
+enum VoiceInUse: String {
+    case sharedFile = "Shared audio file"
+    case phoneWithoutFile = "iOS voice: this brief has no audio file"
+    case phoneAfterFailure = "iOS voice: the audio file did not load"
+}
+
 // MARK: - TTS Service
 @MainActor
 class TTSService: ObservableObject {
@@ -23,6 +30,13 @@ class TTSService: ObservableObject {
     private let injectedLocalTTS: LocalTTSService?
     /// The phone reads this brief itself, because its audio is missing or did not load.
     @Published private(set) var isUsingOnDeviceVoice = false
+
+    /// Nil while nothing plays.
+    var voiceInUse: VoiceInUse? {
+        guard state == .playing || state == .paused else { return nil }
+        guard isUsingOnDeviceVoice else { return .sharedFile }
+        return retryAudio == nil ? .phoneWithoutFile : .phoneAfterFailure
+    }
 
     @Published var state: TTSState = .stopped {
         didSet {

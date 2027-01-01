@@ -267,6 +267,15 @@ class AppState: ObservableObject {
         try? readStore.save(readDates)
     }
 
+    var hasReadMarks: Bool { !readDates.isEmpty }
+
+    /// For testing the dots.
+    func markAllUnread() {
+        guard isActive, let readStore else { return }
+        readDates = []
+        try? readStore.save(readDates)
+    }
+
     func refreshSummaries(feedID: UUID? = nil) async {
         await loadSummaries(feedID: feedID)
     }

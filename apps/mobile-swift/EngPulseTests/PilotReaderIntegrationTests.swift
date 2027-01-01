@@ -312,6 +312,26 @@ final class PilotReaderIntegrationTests: XCTestCase {
     }
 
     @MainActor
+    func testMarkAllUnreadBringsTheDotsBackAndSurvivesARestart() async throws {
+        let root = try root()
+        let context = try await context(root: root, transport: FeedTransport(count: 20))
+        await context.appState.loadSummaries()
+        let dots = context.appState.unreadDates
+        XCTAssertEqual(dots.count, 7)
+        XCTAssertFalse(context.appState.hasReadMarks)
+        context.appState.summaries.forEach { context.appState.markRead($0) }
+        XCTAssertEqual(context.appState.unreadDates, [])
+        XCTAssertTrue(context.appState.hasReadMarks)
+
+        context.appState.markAllUnread()
+        XCTAssertEqual(context.appState.unreadDates, dots)
+        XCTAssertFalse(context.appState.hasReadMarks)
+        XCTAssertEqual(PilotReadStore(root: root.appendingPathComponent("feedback-state"),
+            identity: context.session.identity.id, user: context.user.id).load(), [])
+        context.invalidate()
+    }
+
+    @MainActor
     func testReadMarkAfterSignOutIsNotWritten() async throws {
         let root = try root()
         let context = try await context(root: root)
