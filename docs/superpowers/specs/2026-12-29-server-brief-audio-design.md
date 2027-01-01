@@ -1,6 +1,6 @@
 # Server-Side Brief Audio: Design
 
-**Status:** Draft for Anton's approval, 2026-12-29. No code written.
+**Status:** Approved by Anton, 2027-01-01. Plan: [2027-01-01-server-brief-audio.md](../plans/2027-01-01-server-brief-audio.md)
 **Outcome:** The daily job makes one audio file per brief. Every reader plays that file. The app holds no Google key.
 
 ## Today
@@ -30,13 +30,13 @@ Google's long-audio API is not an option: it shuts down on 2027-01-28.
 3. Split text over 4,500 bytes at paragraph or sentence ends, without altering it. This fixes the `192. 0. 2. 10` problem.
 4. Store as FLAC (lossless) using `flacenc`, a pure-Rust, Apache-2.0 crate. Estimated size is 4 MB per brief, against about 0.6 MB for today's MP3.
 5. Give up after 60 seconds. An audio failure logs a warning and never blocks the brief.
-6. After the manifest is saved, fill in audio for any of the last 30 days that lack it, within a 2-minute limit. This backfills history on the first runs and repairs failed nights. It never rewrites a brief.
+6. After the manifest is saved, fill in audio for any of the last 30 days that lack it, within a 2-minute limit. This backfills history over the first two nights and repairs failed ones: the project allows 10 requests a minute, so the job sends one every 7 seconds. It never rewrites a brief.
 
 `--smoke` also makes one short synthesis call, so a missing permission fails the deploy check.
 
 ### Storage and access
 
-- File: `audio/v3/{date}-{hash}.flac` in `tsvet01-agent-brain`. The hash covers text, voice and speed, so a rerun reuses the file and a changed brief gets a new one. The email notifier ignores this folder.
+- File: `audio/v3/{date}-{hash}.flac` in `tsvet01-agent-brain`. The hash is of the file itself, so a URL never changes content and a phone never gets a file that fails its check. The email notifier ignores this folder.
 - The brief text is already public in this bucket, and the bucket can be listed. The audio would be equally public.
 - The manifest entry and the API's brief list gain an optional `audio` object: `id`, `url`, `sha256`, `bytes`, `duration_seconds`, `voice`, `speed`.
 - The API stores it in a new nullable `briefs.audio` column. It must stay out of `payload`: changing the payload creates a new brief version, which breaks feedback on that brief.
@@ -69,22 +69,20 @@ Expected bill: **$0**, provided these allowances are not used up elsewhere on th
 
 1. **Contract and API:** `audio` type, fixtures, migration, ingest, list, reconciliation. Tests cover replay, a changed brief, late audio and unchanged feedback identity.
 2. **Daily job:** speech text, synthesis, FLAC, upload, repair, smoke check. The Rust and Swift text builders share test fixtures.
-3. **App playback:** download, cache, fallback, rate, pitch slider removal. Tests cover each fallback case, offline replay and the playlist.
-4. **Key removal:** `CloudTTSService`, `Info.plist`, `Secrets.xcconfig.example`, the TestFlight workflow and script, and `docs/testflight.md`. A test fails if the key name returns.
-5. **Privacy policy** (added by PR 257, in `infra/hetzner/files/Caddyfile`): replace the sentence saying the phone sends the brief's text to Google, and update the "Last updated" date. New wording: the phone downloads the audio file from Google Cloud, without account details. Prepare it with 4, but merge it only after the older builds are expired: the page goes live on merge, and those builds still send text to Google.
+3. **App:** one PR for playback and key removal. Download, cache, fallback, rate, pitch slider removal. Tests cover each fallback case, offline replay and the playlist. Removes the key from `CloudTTSService`, `Info.plist`, `Secrets.xcconfig.example`, the TestFlight workflow and script, and `docs/testflight.md`. A test fails if the key name returns.
+4. **Privacy policy** (added by PR 257, in `infra/hetzner/files/Caddyfile`): replace the sentence saying the phone sends the brief's text to Google, and update the "Last updated" date. New wording: the phone downloads the audio file from Google Cloud, without account details. Prepare it with 3, but merge it only after the older builds are expired: the page goes live on merge, and those builds still send text to Google.
 
-Before a TestFlight build with 3 and 4: one real nightly run with audio, and Anton listens to it next to today's voice.
+Before a TestFlight build with 3: one real nightly run with audio, and Anton listens to it next to today's voice.
 
 **Anton's steps** (agents do not touch GCP):
 
-- Before 2 merges: confirm the Text-to-Speech API is enabled on project `tsvet01`.
 - After testers have the new build: expire the older TestFlight builds, merge the privacy policy change, delete the GitHub secret `GOOGLE_CLOUD_TTS_API_KEY`, then revoke the key.
 
 ## Not included
 
 A different or selectable voice, downloading audio before the first play, streaming, private audio storage, and audio for the shadow brief.
 
-## Decisions for Anton
+## Decisions, approved 2027-01-01
 
 1. Run synthesis in the daily job (approach A). This is a pipeline change.
 2. Keep audio in the public bucket beside the brief text. Private audio would need a new bucket and a credential on the Hetzner server.
