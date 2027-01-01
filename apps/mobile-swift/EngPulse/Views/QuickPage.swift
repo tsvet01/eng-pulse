@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension View {
-    /// Opens and closes this page with the same short fade. The standard slide takes half a second.
+    /// Slides this page in and out faster than iOS does. Its own slide cannot be sped up.
     func quickPage() -> some View {
         background(QuickPageAnchor().frame(width: 0, height: 0).accessibilityHidden(true))
     }
@@ -26,29 +26,31 @@ private struct QuickPageAnchor: UIViewControllerRepresentable {
 }
 
 final class QuickPageController: UIViewController {
-    static let fadeDuration: TimeInterval = 0.15
+    static let duration: TimeInterval = 0.2
     private var isShown = false
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         guard !isShown, let page else { return }
         isShown = true
-        if !animated { fade() }
+        if !animated { slide(.moveIn, .fromRight) }
         // Replaces only the button's slide. Swiping back still follows the finger.
         page.navigationItem.backAction = UIAction { [weak self] _ in self?.close() }
     }
 
     private func close() {
         guard let navigationController, navigationController.topViewController === page else { return }
-        fade()
+        slide(.reveal, .fromLeft)
         navigationController.popViewController(animated: false)
     }
 
-    private func fade() {
-        let fade = CATransition()
-        fade.type = .fade
-        fade.duration = Self.fadeDuration
-        navigationController?.view.layer.add(fade, forKey: kCATransition)
+    private func slide(_ type: CATransitionType, _ side: CATransitionSubtype) {
+        let slide = CATransition()
+        slide.type = UIAccessibility.isReduceMotionEnabled ? .fade : type
+        slide.subtype = side
+        slide.duration = Self.duration
+        slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        navigationController?.view.layer.add(slide, forKey: kCATransition)
     }
 
     /// The screen in the navigation stack that holds this view.
