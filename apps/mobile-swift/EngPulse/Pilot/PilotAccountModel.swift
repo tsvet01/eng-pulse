@@ -47,14 +47,19 @@ final class PilotAccountModel: ObservableObject {
         push?.onAccessFailure = { [weak self] error, session in self?.readerFailed(error, session: session) }
     }
 
-    func restore() async {
+    /// Returns the feed when the service has just confirmed access to it.
+    @discardableResult
+    func restore() async -> UUID? {
+        var feed: UUID?
         await run {
-            guard let session = try await self.auth.currentSession() else { return (.signedOut, nil) }
+            guard let session = try await self.auth.currentSession() else { return Admitted(.signedOut) }
+            if await self.auth.needsRenewal { Task { [api = self.api] in await api.connect() } }
             if self.phase == .restoring, let saved = self.savedAdmission(for: session) {
                 self.phase = .admitted(session, saved.user)
             }
             return try await self.admission(session)
-        } apply: { self.apply($0) }
+        } apply: { feed = $0.feed; self.apply($0) }
+        return feed
     }
 
     func sendCode(email: String) async {
@@ -185,29 +190,50 @@ final class PilotAccountModel: ObservableObject {
         errorMessage = "Apple sign-in could not finish. Please try again or sign in by email."
     }
 
-    private func admission(_ session: PilotSession, user knownUser: PilotUser? = nil) async throws -> (Phase, String?) {
+    private struct Admitted {
+        let phase: Phase
+        let message: String?
+        let feed: UUID?
+        init(_ phase: Phase, _ message: String? = nil, feed: UUID? = nil) {
+            self.phase = phase; self.message = message; self.feed = feed
+        }
+    }
+
+    /// Asks for both at once. The account's own error decides, whichever reply comes first.
+    private func accountAndFeed(_ session: PilotSession) async throws -> (PilotUser, UUID) {
+        let api = api
+        async let feed = await Result { try await api.engineeringFeedID(session: session) }
         do {
-            let user: PilotUser
-            if let knownUser { user = knownUser }
-            else { user = try await api.currentUser(session: session) }
-            _ = try await api.engineeringFeedID(session: session)
-            return (.admitted(session, user), nil)
+            let user = try await api.currentUser(session: session)
+            return (user, try await feed.get())
+        } catch PilotError.sessionChanged {
+            // Both wait for one renewal, and only the first to see it refused gets the real reason.
+            if case .failure(PilotError.signInRequired) = await feed { throw PilotError.signInRequired }
+            throw PilotError.sessionChanged
+        }
+    }
+
+    private func admission(_ session: PilotSession, user knownUser: PilotUser? = nil) async throws -> Admitted {
+        do {
+            let (user, feed) = if let knownUser { (knownUser, try await api.engineeringFeedID(session: session)) }
+                else { try await accountAndFeed(session) }
+            return Admitted(.admitted(session, user), feed: feed)
         }
         catch PilotError.inviteRequired {
             try? admissionStorage?.write(nil)
-            return (.needsInvite(session), nil)
+            return Admitted(.needsInvite(session))
         }
         catch PilotError.accessDenied {
             try? admissionStorage?.write(nil)
-            return (.blocked(session), PilotError.accessDenied.localizedDescription)
+            return Admitted(.blocked(session), PilotError.accessDenied.localizedDescription)
         }
         catch PilotError.signInRequired { throw PilotError.signInRequired }
         catch PilotError.sessionChanged { throw PilotError.sessionChanged }
         catch {
             if pilotAllowsOffline(error), let saved = savedAdmission(for: session) {
-                return (.admitted(session, saved.user), "Offline. You can read your saved briefs.")
+                return Admitted(.admitted(session, saved.user), "Offline. You can read your saved briefs.")
             }
-            return (.waiting(session), Self.message(for: error))
+            return Admitted(.waiting(session), Self.message(for: error))
         }
     }
 
@@ -218,16 +244,16 @@ final class PilotAccountModel: ObservableObject {
         return saved
     }
 
-    private func apply(_ result: (Phase, String?)) {
-        if case .admitted(let session, let user) = result.0,
+    private func apply(_ result: Admitted) {
+        if case .admitted(let session, let user) = result.phase,
            let data = try? JSONEncoder().encode(Admission(identity: session.identity.id, user: user, feed: "engineering")) {
             try? admissionStorage?.write(data)
         }
-        phase = result.0
-        if case .admitted(let session, let user) = phase, result.1 == nil {
+        phase = result.phase
+        if case .admitted(let session, let user) = phase, result.message == nil {
             push?.admit(session, user: user.id)
         }
-        errorMessage = result.1
+        errorMessage = result.message
         codeSentTo = nil
     }
 
@@ -258,5 +284,11 @@ final class PilotAccountModel: ObservableObject {
     private static func message(for error: Error) -> String {
         if let error = error as? PilotError { return error.localizedDescription }
         return "Couldn’t connect. Check your connection and try again."
+    }
+}
+
+private extension Result where Failure == Error {
+    init(_ work: () async throws -> Success) async {
+        do { self = .success(try await work()) } catch { self = .failure(error) }
     }
 }

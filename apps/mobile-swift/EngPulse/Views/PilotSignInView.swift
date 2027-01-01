@@ -24,11 +24,7 @@ struct PilotEntryView: View {
         .task { await model?.restore() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, let model, model.phase.session != nil, !model.isBusy {
-                Task {
-                    await model.restore()
-                    await services.pilotReader?.appState.refreshSummaries()
-                    await services.pilotReader?.feedback.synchronize()
-                }
+                Task { await services.resume() }
             }
         }
     }

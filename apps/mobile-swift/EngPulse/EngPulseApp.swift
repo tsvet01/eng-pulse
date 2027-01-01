@@ -174,20 +174,20 @@ class AppState: ObservableObject {
 
     /// Coalesces concurrent callers (phone UI and the CarPlay scene can both
     /// trigger a load at launch) into a single fetch.
-    func loadSummaries() async {
+    func loadSummaries(feedID: UUID? = nil) async {
         guard isActive, pilotReader != nil || PilotBuild.allowsLegacyServices else { return }
         if let activeLoad {
             await activeLoad.value
             return
         }
-        let task = Task { await performLoadSummaries() }
+        let task = Task { await performLoadSummaries(feedID) }
         activeLoad = task
         await task.value
         activeLoad = nil
     }
 
-    private func performLoadSummaries() async {
-        if let pilotReader { await performPilotLoad(pilotReader); return }
+    private func performLoadSummaries(_ feedID: UUID?) async {
+        if let pilotReader { await performPilotLoad(pilotReader, feedID); return }
         errorMessage = nil
         isOffline = false
 
@@ -226,14 +226,14 @@ class AppState: ObservableObject {
         if isActive { isLoading = summaries.isEmpty }
     }
 
-    private func performPilotLoad(_ reader: PilotFeedReader) async {
+    private func performPilotLoad(_ reader: PilotFeedReader, _ feedID: UUID?) async {
         errorMessage = nil
         await loadCachedSummaries()
         guard isActive else { return }
         isLoading = summaries.isEmpty
         defer { isLoading = false }
         do {
-            let result = try await reader.summaries()
+            let result = try await reader.summaries(feedID: feedID)
             guard isActive, !Task.isCancelled else { return }
             summaries = result.items.map(pilotSummary)
             isOffline = result.offline
@@ -282,8 +282,8 @@ class AppState: ObservableObject {
         try? readStore.save(readDates)
     }
 
-    func refreshSummaries() async {
-        await loadSummaries()
+    func refreshSummaries(feedID: UUID? = nil) async {
+        await loadSummaries(feedID: feedID)
     }
 
     func clearCache() async {

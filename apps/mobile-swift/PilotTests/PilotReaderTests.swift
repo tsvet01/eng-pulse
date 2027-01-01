@@ -62,6 +62,24 @@ final class PilotReaderTests: XCTestCase {
         XCTAssertTrue(requests.isEmpty, "Offline cached reads must not request current identities")
     }
 
+    func testAFeedConfirmedJustNowIsNotAskedForAgain() async throws {
+        let transport = RecordingTransport([.ok(listJSON)], feeds: .ok(feedsJSON))
+        let (api, _) = try api(transport)
+        let reader = PilotFeedReader(api: api, session: try await session(api), store: store())
+        let result = try await reader.summaries(feedID: UUID(uuidString: feedID))
+        XCTAssertEqual(result.items.count, 1)
+        let paths = await transport.requests.map { $0.url?.path }
+        XCTAssertEqual(paths, ["/v1/feeds/\(feedID)/briefs"])
+    }
+
+    func testAConfirmedFeedStillLosesAccess() async throws {
+        let (api, _) = try api(RecordingTransport([.response(404, "{\"error\":\"not_found\",\"message\":\"membership\"}")], feeds: .ok(feedsJSON)))
+        let reader = PilotFeedReader(api: api, session: try await session(api), store: store())
+        do { _ = try await reader.summaries(feedID: UUID(uuidString: feedID)); XCTFail("Access is gone") }
+        catch { XCTAssertEqual(error as? PilotError, .accessDenied) }
+        XCTAssertFalse(reader.isActive)
+    }
+
     func testOpenedBriefStaysInMemoryUntilTheCacheOrAccessGoes() async throws {
         let (api, _) = try api(RecordingTransport([.ok(briefJSON)]))
         let reader = PilotFeedReader(api: api, session: try await session(api), store: store())

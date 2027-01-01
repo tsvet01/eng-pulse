@@ -173,7 +173,7 @@ final class PilotPushTests: XCTestCase {
         let cached = Data("{\"identity\":\"\(userA)\",\"feed\":\"engineering\",\"user\":{\"id\":\"\(userB)\",\"email\":\"pilot@example.com\",\"is_admin\":false}}".utf8)
         let transport = RecordingTransport([.failure(URLError(.notConnectedToInternet)),
             .ok("{\"id\":\"\(userB)\",\"email\":\"pilot@example.com\",\"is_admin\":false}"),
-            .ok(verifiedEngineeringFeed), .response(204,""), .response(204,"")])
+            .response(204,""), .response(204,"")], feeds: .ok(verifiedEngineeringFeed))
         let api = PilotAPIClient(configuration: .test, auth: auth, transport: transport)
         let push = PilotPushModel(api: api, journal: MemoryCredentials(), receiptDirectory: root, environment: "sandbox",
             version: "1", authorization: { _ in true }, register: {}, unregister: {})

@@ -60,11 +60,14 @@ actor PilotAuthClient {
             body: ["provider": "apple", "id_token": idToken, "nonce": nonce])
     }
 
+    /// The saved sign-in has run out, so the next request waits for a new one.
+    var needsRenewal: Bool { credentials.map { $0.expiresAt <= Date().timeIntervalSince1970 + 60 } ?? false }
+
     func accessToken(for identity: UUID, forceRefresh: Bool = false) async throws -> String {
         try load()
         guard let current = credentials else { throw PilotError.signInRequired }
         guard current.identity.id == identity else { throw PilotError.sessionChanged }
-        if !forceRefresh, current.expiresAt > Date().timeIntervalSince1970 + 60 { return current.accessToken }
+        if !forceRefresh, !needsRenewal { return current.accessToken }
         let version = generation
         let operation: (id: UUID, task: Task<PilotCredentials, Error>)
         if let refresh { operation = refresh }

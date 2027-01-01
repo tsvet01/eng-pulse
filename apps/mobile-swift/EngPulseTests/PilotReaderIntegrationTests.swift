@@ -401,6 +401,28 @@ final class PilotReaderIntegrationTests: XCTestCase {
         context.invalidate()
     }
 
+    @MainActor
+    func testReopeningAsksForTheFeedOnce() async throws {
+        let credentials = PilotCredentials(accessToken: "test", refreshToken: "test", expiresAt: 4102444800,
+            identity: PilotIdentity(id: UUID(), email: "pilot@example.com"))
+        let config = PilotConfiguration(supabaseURL: URL(string: "https://auth.invalid")!, publishableKey: "public-test",
+            apiURL: URL(string: "https://api.invalid/v1")!)
+        let auth = PilotAuthClient(configuration: config, transport: OfflineTransport(),
+            storage: ReaderTestCredentials(data: try JSONEncoder().encode(credentials)))
+        let transport = FeedTransport(count: 1)
+        let api = PilotAPIClient(configuration: config, auth: auth, transport: transport)
+        let services = AppServices(account: PilotAccountModel(auth: auth, api: api), api: api, cacheRoot: try root())
+        await services.pilotAccountModel?.restore()
+        try await wait("The reader opens") { services.pilotReader != nil }
+        await transport.forget()
+        await services.resume()
+        let paths = await transport.paths.filter { ["me", "feeds", "briefs"].contains($0) }
+        XCTAssertEqual(paths.prefix(2).sorted(), ["feeds", "me"])
+        XCTAssertEqual(paths.dropFirst(2), ["briefs"])
+        XCTAssertEqual(services.pilotReader?.appState.summaries.count, 1)
+        await services.pilotAccountModel?.signOut()
+    }
+
     // MARK: - Opening a brief
 
     @MainActor
@@ -583,10 +605,14 @@ private actor FeedTransport: PilotTransport {
     private let dates: [String]
     private(set) var asked: [String] = []
     private(set) var mostAtOnce = 0
+    private(set) var paths: [String] = []
     private var active = 0
+    func forget() { paths = [] }
     init(count: Int) { dates = (0..<count).map { String(format: "2026-%02d-%02d", 12 - $0 / 28, 28 - $0 % 28) } }
     func send(_ request: URLRequest) async throws -> (Data, Int) {
         guard let last = request.url?.lastPathComponent else { throw URLError(.badURL) }
+        paths.append(last)
+        if last == "me" { return (Data(#"{"id":"11111111-1111-1111-1111-111111111111","email":"pilot@example.com","is_admin":false}"#.utf8), 200) }
         if last == "feeds" {
             return (Data(#"[{"id":"33333333-3333-3333-3333-333333333333","slug":"engineering","is_active":true,"member":true}]"#.utf8), 200)
         }

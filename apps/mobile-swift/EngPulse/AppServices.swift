@@ -44,6 +44,13 @@ final class AppServices: ObservableObject {
         }
     }
 
+    /// Checks access again, then gets new briefs and sends saved ratings.
+    func resume() async {
+        let feed = await pilotAccountModel?.restore()
+        await pilotReader?.appState.refreshSummaries(feedID: feed ?? nil)
+        await pilotReader?.feedback.synchronize()
+    }
+
     /// Deletes the account, then its saved briefs, audio and ratings on this device.
     func deleteAccount() async {
         guard let account = pilotAccountModel, let identity = account.phase.session?.identity.id,

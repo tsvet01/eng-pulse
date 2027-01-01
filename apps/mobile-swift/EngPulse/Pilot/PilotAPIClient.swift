@@ -25,6 +25,12 @@ struct PilotAPIClient: Sendable {
     let auth: PilotAuthClient
     var transport: any PilotTransport = PilotURLTransport()
 
+    /// Opens the connection early, so the first real request does not wait for it.
+    func connect() async {
+        let url = configuration.apiURL.deletingLastPathComponent().appendingPathComponent("healthz")
+        _ = try? await transport.send(URLRequest(url: url))
+    }
+
     func currentUser(session: PilotSession) async throws -> PilotUser {
         try await userRequest(path: "me", method: "GET", body: nil, session: session)
     }

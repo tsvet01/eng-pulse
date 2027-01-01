@@ -55,8 +55,8 @@ extension PilotAPIClient {
         return feed.id
     }
 
-    func engineeringBriefs(session: PilotSession) async throws -> [PilotBriefSummary] {
-        let feedID = try await engineeringFeedID(session: session)
+    func engineeringBriefs(session: PilotSession, feedID: UUID? = nil) async throws -> [PilotBriefSummary] {
+        let feedID = if let feedID { feedID } else { try await engineeringFeedID(session: session) }
         let rows = try await request(path: "feeds/\(feedID.uuidString.lowercased())/briefs",
             query: [URLQueryItem(name: "limit", value: "100")], session: session)
         guard let briefs = try? JSONDecoder().decode([PilotBriefSummary].self, from: rows),
@@ -178,10 +178,10 @@ final class PilotFeedReader {
         try await requireCurrent()
         return items
     }
-    func summaries() async throws -> (items: [PilotBriefSummary], offline: Bool) {
+    func summaries(feedID: UUID? = nil) async throws -> (items: [PilotBriefSummary], offline: Bool) {
         try await requireCurrent()
         do {
-            let items = try await api.engineeringBriefs(session: session)
+            let items = try await api.engineeringBriefs(session: session, feedID: feedID)
             try await requireCurrent()
             try? await store.save(items)
             try await requireCurrent()
