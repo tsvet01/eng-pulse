@@ -230,8 +230,13 @@ fn encode(date: &str, bucket: &str, pcm: &Pcm) -> Result<(BriefAudio, Vec<u8>), 
     let samples: Vec<i32> = pcm.samples.iter().map(|s| i32::from(*s)).collect();
     let source =
         flacenc::source::MemSource::from_samples(&samples, 1, 16, pcm.sample_rate as usize);
-    let stream = flacenc::encode_with_fixed_block_size(&config, source, config.block_size)
+    let mut stream = flacenc::encode_with_fixed_block_size(&config, source, config.block_size)
         .map_err(|e| format!("could not encode audio: {e}"))?;
+    // The encoder counts the short last block; the format does not, and Apple's player insists.
+    stream
+        .stream_info_mut()
+        .set_block_sizes(config.block_size, config.block_size)
+        .map_err(|e| format!("could not describe audio: {e}"))?;
     let mut sink = flacenc::bitsink::ByteSink::new();
     stream
         .write(&mut sink)
@@ -598,6 +603,8 @@ pub(crate) mod tests {
             (info.sample_rate, info.channels, info.bits_per_sample),
             (24_000, 1, 16)
         );
+        // Apple's player refuses a file whose block sizes differ here.
+        assert_eq!(info.min_block_size, info.max_block_size);
         let samples: Vec<i16> = decoded.samples().map(|s| s.unwrap() as i16).collect();
         assert_eq!(samples, pcm.samples);
         assert!(file.len() < pcm.samples.len() * 2);
