@@ -105,12 +105,15 @@ final class PilotReaderContext {
         self.reader = reader
         preferences = PilotPreferencesModel(api: api, session: session)
         pushPreference = PilotPushPreferenceModel(api: api, session: session)
+        let feedbackRoot = feedbackRoot ?? root.appendingPathComponent("feedback-state")
         feedback = PilotFeedbackModel(api: api, session: session, store: PilotFeedbackStore(
-            root: feedbackRoot ?? root.appendingPathComponent("feedback-state"), identity: session.identity.id, user: user.id))
+            root: feedbackRoot, identity: session.identity.id, user: user.id))
         let cache = CacheService(directory: store.directory.appendingPathComponent("media")) { summary in
             try await reader.document(date: summary.date)
         }
-        appState = AppState(cacheService: cache, pilotReader: reader, pilotFeedback: feedback, scope: "\(session.identity.id)/\(user.id)")
+        appState = AppState(cacheService: cache, pilotReader: reader, pilotFeedback: feedback,
+            readStore: PilotReadStore(root: feedbackRoot, identity: session.identity.id, user: user.id),
+            scope: "\(session.identity.id)/\(user.id)")
         ttsService = TTSService(cacheService: cache)
     }
 
