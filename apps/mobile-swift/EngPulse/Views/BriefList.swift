@@ -1,6 +1,6 @@
 import Foundation
 
-/// Text rules for the list of briefs.
+/// Text rules for the list of briefs and the header of an open one.
 enum BriefList {
     /// "30 Dec". Brief dates are calendar days, so the phone's time zone and calendar don't change them.
     static func day(_ date: String, locale: Locale = .current) -> String {

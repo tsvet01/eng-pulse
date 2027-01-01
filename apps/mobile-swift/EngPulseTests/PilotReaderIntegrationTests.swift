@@ -366,10 +366,11 @@ final class PilotReaderIntegrationTests: XCTestCase {
         return window
     }
 
+    /// The limit is long because downloads have a low priority and start late on a busy computer.
     @MainActor
-    private func wait(_ reason: String, until isDone: () -> Bool) async throws {
-        for _ in 0..<60 {
-            if isDone() { return }
+    private func wait(_ reason: String, until isDone: () async -> Bool) async throws {
+        for _ in 0..<400 {
+            if await isDone() { return }
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTFail(reason)
@@ -477,7 +478,7 @@ final class PilotReaderIntegrationTests: XCTestCase {
         let (bytes, width) = drawing(of: window)
         return (0..<bytes.count / width / 4).filter { y in
             let row = y * width * 4
-            return (24..<130).contains { x in abs(Int(bytes[row + x * 4]) - Int(bytes[row + 4])) > 40 }
+            return (24..<60).contains { x in abs(Int(bytes[row + x * 4]) - Int(bytes[row + 4])) > 40 }
         }
     }
 
@@ -505,6 +506,25 @@ final class PilotReaderIntegrationTests: XCTestCase {
             starts.append(first - header)
         }
         XCTAssertLessThanOrEqual(abs(starts[0] - starts[1]), 3, "Both pages start on the same line")
+        context.invalidate()
+    }
+
+    @MainActor
+    func testTheHeaderTextKeepsTheSameMiddleForEverySite() async throws {
+        let (context, _) = try await headerPages()
+        let saved = context.appState.savedContent(for: try XCTUnwrap(context.appState.summaries.first))
+        var middles: [Int] = []
+        for site in ["go.dev", "www.media.mit.edu", "magazine.sebastianraschka.com"] {
+            let brief = Summary(date: "2026-12-28", url: "brief", title: "Title", originalUrl: "https://\(site)/a")
+            let (window, scroll) = try await page(DetailView(summary: brief, saved: saved, cacheService: context.appState.cacheService), in: context)
+            let (bytes, width) = drawing(of: window)
+            let rows = Int(window.safeAreaInsets.top)..<Int(scroll.adjustedContentInset.top) - 14
+            let text = (0..<width - 125).filter { x in // Without the buttons at the right.
+                rows.contains { y in abs(Int(bytes[(y * width + x) * 4]) - Int(bytes[(y * width + 4) * 4])) > 40 }
+            }
+            middles.append((try XCTUnwrap(text.first, site) + XCTUnwrap(text.last, site)) / 2)
+        }
+        XCTAssertLessThanOrEqual(try XCTUnwrap(middles.max()) - XCTUnwrap(middles.min()), 4, "\(middles)")
         context.invalidate()
     }
 
@@ -571,6 +591,7 @@ final class PilotReaderIntegrationTests: XCTestCase {
         let transport = FeedTransport(count: 4, broken: 1, status: 503)
         let context = try await context(root: root(), transport: transport)
         await context.appState.loadSummaries()
+        try await wait("The downloads reach the broken brief") { await transport.asked.count >= 2 }
         try await Task.sleep(for: .milliseconds(200))
         let asked = await transport.asked
         XCTAssertEqual(asked, context.appState.summaries.prefix(2).map(\.date))

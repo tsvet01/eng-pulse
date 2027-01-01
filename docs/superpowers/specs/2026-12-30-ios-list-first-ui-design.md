@@ -72,7 +72,7 @@ One set of styles on every screen, named in `Theme.swift`. Anton asked on 1 Janu
 
 ## Reader
 
-- Top bar: back · "Openwall · 30 Dec" · headphones · ••• (Info, Share, Open original).
+- Top bar: back · "openwall.com · 30 Dec", the same words as in the list · headphones · ••• (Info, Share, Open original).
 - Order: "Key idea" (large), "Why it matters", "What to change", "Deep dive". Each has a small label, which is its VoiceOver heading.
 - Each section has a small grey heading on its own line, also a VoiceOver heading. An empty section has no heading. No boxes, icons, coloured labels or capitals.
 - Tried on Anton's phone on 31 December and dropped: run-in bold leads (they look the same as the deep dive's own bold phrases) and a soft box around "What to change".

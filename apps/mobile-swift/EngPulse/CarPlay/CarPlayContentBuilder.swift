@@ -41,10 +41,6 @@ struct CarPlayContentBuilder {
         }
     }
 
-    /// Secondary line for an article row, e.g. "Thenewstack · Jul 15".
-    static func detailText(for summary: Summary) -> String {
-        let source = summary.source
-        let date = summary.shortDisplayDate
-        return source == "Unknown" ? date : "\(source) · \(date)"
-    }
+    /// Secondary line for an article row, the same as on the phone.
+    static func detailText(for summary: Summary) -> String { BriefList.detail(summary) }
 }
