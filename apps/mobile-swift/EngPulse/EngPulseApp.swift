@@ -139,7 +139,7 @@ class AppState: ObservableObject {
     let cacheService: CacheService
     let pilotFeedback: PilotFeedbackModel?
     private var activeLoad: Task<Void, Never>?
-    private var download: Task<Void, Never>?
+    private(set) var download: Task<Void, Never>?
     private let pilotReader: PilotFeedReader?
     private let readStore: PilotReadStore?
     private let scope: String?

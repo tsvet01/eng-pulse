@@ -6,7 +6,8 @@ import Combine
 // MARK: - Local TTS Service (AVSpeechSynthesizer)
 @MainActor
 class LocalTTSService: NSObject, ObservableObject {
-    private let synthesizer = AVSpeechSynthesizer()
+    private let synthesizer: AVSpeechSynthesizer
+    private let voice: () -> AVSpeechSynthesisVoice?
     private var currentTextLength: Int = 0
     private let activateSession: () throws -> Void
 
@@ -17,7 +18,11 @@ class LocalTTSService: NSObject, ObservableObject {
     /// callers can distinguish completion from interruption.
     var onSpeechFinished: (() -> Void)?
 
-    init(activateSession: @escaping () throws -> Void = AudioPlayerService.activatePlaybackSession) {
+    init(synthesizer: AVSpeechSynthesizer = AVSpeechSynthesizer(),
+         voice: @escaping () -> AVSpeechSynthesisVoice? = { AVSpeechSynthesisVoice(language: "en-US") },
+         activateSession: @escaping () throws -> Void = AudioPlayerService.activatePlaybackSession) {
+        self.synthesizer = synthesizer
+        self.voice = voice
         self.activateSession = activateSession
         super.init()
         synthesizer.delegate = self
@@ -40,7 +45,7 @@ class LocalTTSService: NSObject, ObservableObject {
 
         let utterance = AVSpeechUtterance(string: text)
         utterance.rate = Float(rate)
-        utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
+        utterance.voice = voice()
 
         currentTextLength = text.count
         isPlaying = true

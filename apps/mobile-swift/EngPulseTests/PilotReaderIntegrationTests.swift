@@ -366,11 +366,10 @@ final class PilotReaderIntegrationTests: XCTestCase {
         return window
     }
 
-    /// The limit is long because downloads have a low priority and start late on a busy computer.
     @MainActor
-    private func wait(_ reason: String, until isDone: () async -> Bool) async throws {
-        for _ in 0..<400 {
-            if await isDone() { return }
+    private func wait(_ reason: String, until isDone: () -> Bool) async throws {
+        for _ in 0..<60 {
+            if isDone() { return }
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTFail(reason)
@@ -487,7 +486,8 @@ final class PilotReaderIntegrationTests: XCTestCase {
         let context = try await context(root: root(), transport: FeedTransport(count: 20))
         await context.appState.loadSummaries()
         let brief = try XCTUnwrap(context.appState.summaries.first)
-        try await wait("The brief is saved") { context.appState.savedContent(for: brief) != nil }
+        await context.appState.download?.value // Awaiting also lifts its low priority, so a busy machine cannot hold it back.
+        XCTAssertNotNil(context.appState.savedContent(for: brief))
         context.appState.summaries.forEach { context.appState.markRead($0) }
         return (context, [("list", AnyView(HomeViewContent(navigationPath: .constant(NavigationPath())))),
             ("article", AnyView(DetailView(summary: brief, saved: context.appState.savedContent(for: brief), cacheService: context.appState.cacheService)))])
@@ -565,8 +565,8 @@ final class PilotReaderIntegrationTests: XCTestCase {
         await context.appState.loadSummaries()
         let briefs = context.appState.summaries
         XCTAssertEqual(briefs.count, 35)
-        try await wait("Thirty briefs are downloaded") { context.appState.savedContent(for: briefs[29]) != nil }
-        try await Task.sleep(for: .milliseconds(100))
+        await context.appState.download?.value
+        XCTAssertNotNil(context.appState.savedContent(for: briefs[29]))
         XCTAssertNil(context.appState.savedContent(for: briefs[30]))
         let (asked, mostAtOnce) = await (transport.asked, transport.mostAtOnce)
         XCTAssertEqual(asked, briefs.prefix(30).map(\.date), "Newest first, each once")
@@ -581,7 +581,8 @@ final class PilotReaderIntegrationTests: XCTestCase {
         let context = try await context(root: root(), transport: transport)
         await context.appState.loadSummaries()
         let briefs = context.appState.summaries
-        try await wait("Older briefs are still downloaded") { context.appState.savedContent(for: briefs[3]) != nil }
+        await context.appState.download?.value
+        XCTAssertNotNil(context.appState.savedContent(for: briefs[3]), "Older briefs are still downloaded")
         XCTAssertNil(context.appState.savedContent(for: briefs[1]))
         context.invalidate()
     }
@@ -591,8 +592,7 @@ final class PilotReaderIntegrationTests: XCTestCase {
         let transport = FeedTransport(count: 4, broken: 1, status: 503)
         let context = try await context(root: root(), transport: transport)
         await context.appState.loadSummaries()
-        try await wait("The downloads reach the broken brief") { await transport.asked.count >= 2 }
-        try await Task.sleep(for: .milliseconds(200))
+        await context.appState.download?.value
         let asked = await transport.asked
         XCTAssertEqual(asked, context.appState.summaries.prefix(2).map(\.date))
         context.invalidate()
