@@ -1,6 +1,6 @@
-functions-framework==3.10.2
-google-cloud-firestore==2.34.1
-google-cloud-secret-manager==2.31.0
+functions-framework==3.10.3
+google-cloud-firestore==2.34.3
+google-cloud-secret-manager==2.34.0
 PyJWT==2.15.1
-cryptography==50.0.2
-httpx[http2]==0.28.1
+cryptography==51.0.1
+httpx[http2]==0.29.0
