@@ -49,4 +49,10 @@ extension View {
     func barButtonArea() -> some View {
         if #available(iOS 26, *) { self } else { frame(minWidth: 44, minHeight: 44) }
     }
+
+    /// For pages with text in the header. Keeps it readable while the page scrolls underneath, as older systems already do.
+    @ViewBuilder
+    func readableHeader() -> some View {
+        if #available(iOS 26, *) { scrollEdgeEffectStyle(.hard, for: .top) } else { self }
+    }
 }

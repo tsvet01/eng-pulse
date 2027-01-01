@@ -173,7 +173,7 @@ final class PilotPushTests: XCTestCase {
         let cached = Data("{\"identity\":\"\(userA)\",\"feed\":\"engineering\",\"user\":{\"id\":\"\(userB)\",\"email\":\"pilot@example.com\",\"is_admin\":false}}".utf8)
         let transport = RecordingTransport([.failure(URLError(.notConnectedToInternet)),
             .ok("{\"id\":\"\(userB)\",\"email\":\"pilot@example.com\",\"is_admin\":false}"),
-            .ok(verifiedEngineeringFeed), .response(204,""), .response(204,"")])
+            .response(204,""), .response(204,"")], feeds: .ok(verifiedEngineeringFeed))
         let api = PilotAPIClient(configuration: .test, auth: auth, transport: transport)
         let push = PilotPushModel(api: api, journal: MemoryCredentials(), receiptDirectory: root, environment: "sandbox",
             version: "1", authorization: { _ in true }, register: {}, unregister: {})
@@ -267,6 +267,33 @@ final class PilotPushTests: XCTestCase {
         let api = PilotAPIClient(configuration: .test, auth: auth, transport: transport)
         let current = try await auth.currentSession()
         return (PilotPushPreferenceModel(api: api, session: try XCTUnwrap(current)), auth)
+    }
+
+    func testAskingAgainIsQuietAndNeverUndoesAChange() async throws {
+        let transport = PausedTransport()
+        let (model, _) = try await preferenceFixture(transport)
+        let first = Task { await model.load() }
+        await transport.waitForRequests(1)
+        XCTAssertTrue(model.isBusy, "The first answer is still on its way")
+        await transport.respond(0, body: verifiedEngineeringFeed)
+        await transport.waitForRequests(2)
+        await transport.respond(1, body: "{\"notify_push\":true}")
+        await first.value
+
+        let again = Task { await model.load() }
+        await transport.waitForRequests(3)
+        XCTAssertFalse(model.isBusy, "Settings must not change while it checks again")
+        XCTAssertEqual(model.notifyPush, true)
+
+        let change = Task { await model.set(false) }
+        await transport.waitForRequests(4)
+        XCTAssertTrue(model.isBusy)
+        await transport.respond(3, status: 204, body: "")
+        await change.value
+        await transport.respond(2, body: "{\"notify_push\":true}")
+        await again.value
+        XCTAssertEqual(model.notifyPush, false, "An older answer arrived after the change")
+        XCTAssertNil(model.errorMessage)
     }
 
     func testPushPreferenceLoadsAndUpdatesOwnEngineeringMembership() async throws {

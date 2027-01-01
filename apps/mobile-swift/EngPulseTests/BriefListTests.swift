@@ -45,7 +45,7 @@ final class BriefListTests: XCTestCase {
 
     @MainActor
     private func rowHeight(_ title: String, _ size: DynamicTypeSize) -> CGFloat {
-        let row = BriefRow(summary: brief("2026-12-30", title: title, url: "https://example.com/a"), isUnread: true)
+        let row = BriefRow(summary: brief("2026-12-30", title: title, url: "https://example.com/a"), isUnread: true) {}
             .environment(\.dynamicTypeSize, size)
         return UIHostingController(rootView: row).sizeThatFits(in: CGSize(width: 345, height: 10_000)).height
     }
