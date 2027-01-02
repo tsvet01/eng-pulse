@@ -54,6 +54,17 @@ final class BriefAudioLoaderTests: XCTestCase {
         XCTAssertEqual(transport.count, 0)
     }
 
+    func testOnlyDownloadsAheadAvoidMobileDataAndLowDataMode() async throws {
+        let audio = BriefAudio.fixture(file)
+        for ahead in [false, true] {
+            transport.onRequest = { [transport, file] in transport?.request(ahead ? 1 : 0).respond(status: 200, body: file) }
+            _ = try await BriefAudioLoader(session: transport.session).data(for: audio, ahead: ahead)
+            let request = transport.request(ahead ? 1 : 0).request
+            XCTAssertEqual(request.allowsExpensiveNetworkAccess, !ahead)
+            XCTAssertEqual(request.allowsConstrainedNetworkAccess, !ahead)
+        }
+    }
+
     func testGivesUpAfterEightSecondsWithoutDataAndStoresNothing() {
         let settings = BriefAudioLoader.session.configuration
         XCTAssertEqual(settings.timeoutIntervalForRequest, 8)

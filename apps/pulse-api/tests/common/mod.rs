@@ -6,7 +6,9 @@ use axum::{
 };
 use http_body_util::BodyExt;
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
-use pulse_api::{auth::jwks::JwksCache, config::Config, routes, state::AppState};
+use pulse_api::{
+    auth::jwks::JwksCache, config::Config, notify::apns::Apns, routes, state::AppState,
+};
 use sqlx::PgPool;
 use std::{collections::HashMap, sync::Arc, time::Duration};
 use tower::ServiceExt;
@@ -45,7 +47,14 @@ pub fn app_with(pool: PgPool, jwks_url: &str, extra: &[(&str, &str)]) -> Router 
         .build()
         .unwrap();
     let jwks = Arc::new(JwksCache::new(jwks_url.to_string(), http));
-    routes::router(AppState { pool, cfg, jwks })
+    // Tests of the queue alone use a made-up key, which gives no sender.
+    let apns = cfg.apns.clone().and_then(|c| Apns::new(c).ok());
+    routes::router(AppState {
+        pool,
+        cfg,
+        jwks,
+        apns: apns.map(Arc::new),
+    })
 }
 
 pub async fn send(

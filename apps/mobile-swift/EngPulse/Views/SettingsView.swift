@@ -83,6 +83,7 @@ struct SettingsView: View {
     @EnvironmentObject var appState: AppState
     @Environment(\.openURL) private var openURL
     @AppStorage("ttsSpeechRate") private var speechRate: Double = 0.55
+    @AppStorage(OfflineAudio.key) private var offlineAudio = OfflineAudio.week
 
     @State private var showClearCacheAlert = false
     @State private var readCount: Int = 0
@@ -126,9 +127,10 @@ struct SettingsView: View {
             }
 
             SettingsSection(title: "Storage") {
+                if services.pilotReader != nil { offlineAudioChoice }
                 adaptiveRow {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Saved articles").textStyle(.body)
+                        Text("Saved briefs").textStyle(.body)
                         Text(cacheSize).textStyle(.small)
                     }
                     if !dynamicTypeSize.isAccessibilitySize { Spacer() }
@@ -157,13 +159,14 @@ struct SettingsView: View {
             if PilotBuild.allowsLegacyServices { loadReadCount() }
             await loadCacheSize()
         }
+        .onChange(of: appState.savedAudio) { Task { await loadCacheSize() } }
         .alert("Clear cache?", isPresented: $showClearCacheAlert) {
             Button("Cancel", role: .cancel) { }
             Button("Clear", role: .destructive) {
                 clearCache()
             }
         } message: {
-            Text("This will remove all downloaded articles. You'll need internet to read them again.")
+            Text("This will remove all saved briefs and their audio. You'll need internet to open them again.")
         }
     }
 
@@ -182,7 +185,45 @@ struct SettingsView: View {
         case .account: if let account { PilotAccountPage(model: account.model, user: account.user) }
         case .interests: if let context = services.pilotReader { PilotPreferencesView(model: context.preferences) }
         case .invitations: if let account { PilotInvitePage(model: account.model) }
-        case .testing: PilotTestingPage()
+        case .testing: if let account { PilotTestingPage(model: account.model) }
+        }
+    }
+
+    private var offlineAudioChoice: some View {
+        let row = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 24))
+        return VStack(alignment: .leading, spacing: 0) {
+            Text("Offline audio").textStyle(.body)
+            row {
+                ForEach(OfflineAudio.allCases, id: \.self) { choice in
+                    let word = choice == .off ? "Off" : "\(choice.rawValue) briefs"
+                    Button { choose(choice) } label: { ChoiceLabel(word: word, isSelected: offlineAudio == choice) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Offline audio: \(word)")
+                        .accessibilityAddTraits(offlineAudio == choice ? .isSelected : [])
+                        .accessibilityIdentifier("settings.offlineAudio.\(choice.rawValue)")
+                }
+            }
+            Text(offlineAudioNote).textStyle(.small)
+        }
+        .settingsRow()
+    }
+
+    private var offlineAudioNote: String {
+        switch offlineAudio {
+        case .off: "Audio is saved when you play it."
+        case .week: "The newest briefs, saved on Wi-Fi. About 25 MB."
+        case .month: "The newest briefs, saved on Wi-Fi. About 100 MB."
+        }
+    }
+
+    private func choose(_ choice: OfflineAudio) {
+        guard choice != offlineAudio else { return }
+        offlineAudio = choice
+        appState.offlineAudioChanged()
+        Task {
+            await appState.download?.value
+            await loadCacheSize()
         }
     }
 

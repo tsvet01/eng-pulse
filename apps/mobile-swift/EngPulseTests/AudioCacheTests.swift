@@ -51,6 +51,22 @@ final class AudioCacheTests: XCTestCase {
         XCTAssertEqual(left, Set(files.dropFirst(2).map(\.lastPathComponent) + ["content_a.txt"]))
     }
 
+    func testCleanupKeepsTheWantedBriefsBeforeTheLastSavedFiles() async throws {
+        let directory = try temporaryDirectory()
+        let cache = CacheService(directory: directory)
+        var saved: [(audio: BriefAudio, file: URL)] = []
+        for day in 1...5 {
+            let data = Data("\(day)".utf8)
+            let audio = BriefAudio.fixture(data)
+            let file = try await cache.saveAudio(data, for: audio)
+            try FileManager.default.setAttributes([.creationDate: Date(timeIntervalSince1970: Double(day))], ofItemAtPath: file.path)
+            saved.append((audio, file))
+        }
+        await cache.cleanupOldAudio(keeping: [saved[0].audio, saved[1].audio], count: 3)
+        let left = Set(try FileManager.default.contentsOfDirectory(atPath: directory.path))
+        XCTAssertEqual(left, Set([0, 1, 4].map { saved[$0].file.lastPathComponent }))
+    }
+
     private func temporaryDirectory() throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

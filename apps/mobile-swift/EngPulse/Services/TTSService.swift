@@ -246,7 +246,9 @@ class TTSService: ObservableObject {
             let data = try await audioLoader.data(for: audio)
             guard isCurrentStartup(attempt) else { return }
             file = try await cacheService.saveAudio(data, for: audio)
-            Task.detached(priority: .background) { [cacheService] in await cacheService.cleanupOldAudio() }
+            // The next refresh goes down to the chosen number. Until then there is room for older briefs.
+            let count = OfflineAudio.current.rawValue + OfflineAudio.off.kept
+            Task.detached(priority: .background) { [cacheService] in await cacheService.cleanupOldAudio(count: count) }
         }
         guard isCurrentStartup(attempt) else { return }
         do {

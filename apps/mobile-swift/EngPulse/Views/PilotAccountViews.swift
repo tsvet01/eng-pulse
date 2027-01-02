@@ -40,11 +40,29 @@ struct PilotAccountPage: View {
 
 /// Only admins can open this.
 struct PilotTestingPage: View {
+    let model: PilotAccountModel
+    @State private var report: PilotAlertReport?
+    @State private var errorMessage: String?
+    @State private var isSending = false
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var ttsService: TTSService
 
     var body: some View {
         SettingsPage(title: "Testing") {
+            SettingsSection(title: "Alerts") {
+                Button { Task { await sendTestAlert() } } label: {
+                    Text(isSending ? "Sending…" : "Send a test alert").settingsRow()
+                }
+                .disabled(isSending)
+                .accessibilityIdentifier("testing.alert")
+                if let report {
+                    Text("\(report.test)\n\(report.lastDaily())").textStyle(.small)
+                        .accessibilityIdentifier("testing.alert.result")
+                }
+                if let errorMessage {
+                    Text(errorMessage).textStyle(.small, .tertiaryAccent)
+                }
+            }
             SettingsSection(title: "Voice in use") {
                 Text(ttsService.voiceInUse?.rawValue ?? "Nothing is playing").textStyle(.body).settingsRow()
                     .accessibilityIdentifier("testing.voice")
@@ -55,6 +73,13 @@ struct PilotTestingPage: View {
                     .accessibilityIdentifier("testing.markAllUnread")
             }
         }
+    }
+
+    private func sendTestAlert() async {
+        isSending = true; report = nil; errorMessage = nil
+        do { report = try await model.sendTestAlert() }
+        catch { errorMessage = (error as? PilotError)?.localizedDescription ?? "Couldn’t connect. Check your connection and try again." }
+        isSending = false
     }
 }
 

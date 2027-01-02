@@ -105,7 +105,8 @@ final class PilotReaderContext {
     let ttsService: TTSService
     var id: UUID { session.id }
 
-    init(api: PilotAPIClient, session: PilotSession, user: PilotUser, root: URL, feedbackRoot: URL? = nil) {
+    init(api: PilotAPIClient, session: PilotSession, user: PilotUser, root: URL, feedbackRoot: URL? = nil,
+         audioLoader: BriefAudioLoader = BriefAudioLoader()) {
         self.session = session; self.user = user
         let store = PilotFeedStore(root: root, identity: session.identity.id, user: user.id)
         let reader = PilotFeedReader(api: api, session: session, store: store)
@@ -120,8 +121,8 @@ final class PilotReaderContext {
         }
         appState = AppState(cacheService: cache, pilotReader: reader, pilotFeedback: feedback,
             readStore: PilotReadStore(root: feedbackRoot, identity: session.identity.id, user: user.id),
-            scope: "\(session.identity.id)/\(user.id)", isAdmin: user.isAdmin)
-        ttsService = TTSService(cacheService: cache)
+            scope: "\(session.identity.id)/\(user.id)", isAdmin: user.isAdmin, audioLoader: audioLoader)
+        ttsService = TTSService(cacheService: cache, audioLoader: audioLoader)
     }
 
     func invalidate() {

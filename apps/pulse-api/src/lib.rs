@@ -50,12 +50,14 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         cfg.supabase_jwks_url.clone(),
         http,
     ));
+    // A bad key stops startup before /healthz can answer.
+    let apns = cfg.apns.clone().map(notify::apns::Apns::new).transpose()?;
     let state = state::AppState {
         pool,
         cfg: cfg.clone(),
         jwks,
+        apns: apns.map(Arc::new),
     };
-    let apns = cfg.apns.clone().map(notify::apns::Apns::new).transpose()?; // a bad key stops startup before /healthz can answer
     let listener = tokio::net::TcpListener::bind(&cfg.bind_addr).await?;
     info!(bind = %cfg.bind_addr, "pulse-api listening");
     let server = async { axum::serve(listener, routes::router(state.clone())).await };
@@ -68,10 +70,10 @@ pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
     let push = async {
-        let Some(apns) = apns else {
+        let Some(apns) = &state.apns else {
             return std::future::pending().await;
         };
-        notify::run(state.pool.clone(), apns).await?;
+        notify::run(state.pool.clone(), apns.as_ref()).await?;
         Err::<(), String>("notification worker stopped unexpectedly".into())
     };
     tokio::select! {

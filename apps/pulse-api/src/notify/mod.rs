@@ -12,6 +12,7 @@ use serde::Serialize;
 use sqlx::PgPool;
 use std::{future::Future, pin::Pin, task::Poll};
 use tracing::{error, warn};
+use uuid::Uuid;
 
 pub const MAX_ATTEMPTS: i32 = 5;
 const BATCH: i64 = 20;
@@ -73,11 +74,11 @@ pub async fn healthz(State(state): State<AppState>) -> (StatusCode, Json<Health>
     (code, Json(Health { status, reason }))
 }
 
-pub async fn run(pool: PgPool, d: impl Deliver) -> Result<(), String> {
+pub async fn run(pool: PgPool, d: &impl Deliver) -> Result<(), String> {
     let mut tick = tokio::time::interval(TICK);
     loop {
         tick.tick().await;
-        if let Err(e) = run_once(&pool, &d, Utc::now()).await {
+        if let Err(e) = run_once(&pool, d, Utc::now()).await {
             error!(error = %e, "notification batch failed");
         }
     }
@@ -170,6 +171,35 @@ async fn process(
     } else {
         outbox::mark_skipped(pool, l, "no_device", now).await
     }
+}
+
+/// Alerts every phone of one account now, past the daily queue. Each entry is the reason a phone was refused, if it was.
+pub async fn send_test(
+    pool: &PgPool,
+    d: &impl Deliver,
+    user_id: Uuid,
+    now: DateTime<Utc>,
+) -> sqlx::Result<Vec<Option<String>>> {
+    let msg = Message {
+        title: "Test alert".into(),
+        body: "Alerts reach this phone.".into(),
+        feed_slug: "pilot-test".into(),
+        date: now.date_naive(),
+    };
+    let mut answers = Vec::new();
+    for (token, sandbox) in outbox::phones(pool, user_id).await? {
+        let sent = tokio::time::timeout(SEND_TIMEOUT, d.push(&token, sandbox, &msg)).await;
+        answers.push(match sent {
+            Ok(Ok(())) => None,
+            Ok(Err(SendError::InvalidToken)) => {
+                outbox::deactivate_token(pool, user_id, &token, now).await?;
+                Some("Apple no longer knows this phone".into())
+            }
+            Ok(Err(SendError::Transient(e) | SendError::Permanent(e))) => Some(scrub(&e, &token)),
+            Err(_) => Some("send timed out".into()),
+        });
+    }
+    Ok(answers)
 }
 
 fn scrub(e: &str, token: &str) -> String {

@@ -180,7 +180,8 @@ final class PilotReaderIntegrationTests: XCTestCase {
         } catch { XCTAssertEqual(error as? PilotError, .accessDenied) }
     }
     @MainActor
-    private func context(root: URL, user: UUID = UUID(), transport: PilotTransport = OfflineTransport()) async throws -> PilotReaderContext {
+    private func context(root: URL, user: UUID = UUID(), transport: PilotTransport = OfflineTransport(),
+                         audioLoader: BriefAudioLoader = BriefAudioLoader()) async throws -> PilotReaderContext {
         let identity = PilotIdentity(id: UUID(), email: "pilot@example.com")
         let credentials = PilotCredentials(accessToken: "test", refreshToken: "test", expiresAt: 4102444800, identity: identity)
         let config = PilotConfiguration(supabaseURL: URL(string: "https://auth.invalid")!, publishableKey: "public-test",
@@ -190,7 +191,8 @@ final class PilotReaderIntegrationTests: XCTestCase {
         self.auth = auth
         let session = try await auth.currentSession()
         return PilotReaderContext(api: PilotAPIClient(configuration: config, auth: auth, transport: transport),
-            session: try XCTUnwrap(session), user: PilotUser(id: user, email: "pilot@example.com", isAdmin: false), root: root)
+            session: try XCTUnwrap(session), user: PilotUser(id: user, email: "pilot@example.com", isAdmin: false), root: root,
+            audioLoader: audioLoader)
     }
 
     @MainActor
@@ -589,7 +591,7 @@ final class PilotReaderIntegrationTests: XCTestCase {
         let context = try XCTUnwrap(services.pilotReader)
         for (name, view) in [("settings", AnyView(SettingsView(services: services, path: .constant(NavigationPath())))),
             ("account", AnyView(PilotAccountPage(model: model, user: user))),
-            ("invitations", AnyView(PilotInvitePage(model: model))), ("testing", AnyView(PilotTestingPage()))] {
+            ("invitations", AnyView(PilotInvitePage(model: model))), ("testing", AnyView(PilotTestingPage(model: model)))] {
             let (window, scroll) = try await page(view, in: context)
             let header = Int(scroll.adjustedContentInset.top)
             let first = try XCTUnwrap(textLines(in: window).first, name)
@@ -669,14 +671,134 @@ final class PilotReaderIntegrationTests: XCTestCase {
         context.invalidate()
     }
 
-    /// Opens each page from the root, goes back, and fails if anything slides.
+    // MARK: - Offline audio
+
+    private func choose(_ choice: OfflineAudio?) { UserDefaults.standard.set(choice?.rawValue, forKey: OfflineAudio.key) }
+
+    /// A reader whose briefs all have audio. `broken` is the brief whose file is wrong.
     @MainActor
-    private func assertAtOnce(_ pages: [(String, any Hashable)], in context: PilotReaderContext,
-                              @ViewBuilder root: @escaping (Binding<NavigationPath>) -> some View) async throws {
+    private func audioContext(count: Int, broken: Int? = nil) async throws -> (PilotReaderContext, FeedTransport, PlaybackTransport) {
+        choose(nil)
+        let feed = FeedTransport(count: count, hasAudio: true), files = PlaybackTransport()
+        addTeardownBlock { [self] in files.close(); choose(nil) }
+        let context = try await context(root: root(), transport: feed, audioLoader: BriefAudioLoader(session: files.session))
+        let bad = broken.map { String(format: "2026-12-%02d", 28 - $0) }
+        files.serve { url in
+            let date = String(url.lastPathComponent.prefix(10))
+            return date == bad ? Data("wrong".utf8) : FeedTransport.audio(date)
+        }
+        return (context, feed, files)
+    }
+
+    /// The places in the list of the briefs whose audio is on the phone.
+    @MainActor
+    private func saved(_ context: PilotReaderContext) async -> [Int] {
+        var places: [Int] = []
+        for (place, brief) in context.appState.summaries.enumerated() {
+            if let audio = brief.audio, await context.appState.cacheService.audioURL(for: audio) != nil { places.append(place) }
+        }
+        return places
+    }
+
+    @MainActor
+    func testTheChosenNumberOfBriefsHaveTheirAudioSaved() async throws {
+        let (context, _, files) = try await audioContext(count: 33)
+        let state = context.appState
+        await state.loadSummaries()
+        await state.download?.value
+        var places = await saved(context)
+        XCTAssertEqual(places, Array(0..<7), "A week unless another number was chosen")
+        XCTAssertEqual((0..<7).map { files.request($0).request.url?.lastPathComponent.prefix(10) }, state.summaries.prefix(7).map { $0.date.prefix(10) }, "Newest first")
+        XCTAssertEqual(state.savedAudio, 7)
+
+        choose(.month)
+        state.offlineAudioChanged()
+        await state.download?.value
+        places = await saved(context)
+        XCTAssertEqual(places, Array(0..<30))
+        XCTAssertEqual(files.count, 30, "Nothing is downloaded twice")
+
+        choose(.week)
+        state.offlineAudioChanged()
+        await state.download?.value
+        places = await saved(context)
+        XCTAssertEqual(places, Array(0..<7), "A smaller number frees the space at once")
+
+        choose(.off)
+        try await context.reader.clearCache()
+        await state.loadSummaries()
+        await state.download?.value
+        places = await saved(context)
+        XCTAssertEqual(places, [])
+        XCTAssertEqual(files.count, 30, "Off downloads nothing by itself")
+        context.invalidate()
+    }
+
+    @MainActor
+    func testAudioWaitsForWiFiWhileTheTextIsSaved() async throws {
+        let (context, _, files) = try await audioContext(count: 9)
+        files.serve { _ in nil }
+        await context.appState.loadSummaries()
+        await context.appState.download?.value
+        XCTAssertEqual(files.count, 1, "It stops at the first refusal")
+        XCTAssertTrue(context.appState.summaries.allSatisfy { context.appState.savedContent(for: $0) != nil })
+        XCTAssertFalse(context.appState.isOffline)
+
+        files.serve { FeedTransport.audio(String($0.lastPathComponent.prefix(10))) }
+        await context.appState.loadSummaries()
+        await context.appState.download?.value
+        let places = await saved(context)
+        XCTAssertEqual(places, Array(0..<7), "The next refresh goes on")
+        context.invalidate()
+    }
+
+    @MainActor
+    func testOneBrokenFileDoesNotStopTheAudio() async throws {
+        let (context, _, _) = try await audioContext(count: 4, broken: 1)
+        await context.appState.loadSummaries()
+        await context.appState.download?.value
+        let places = await saved(context)
+        XCTAssertEqual(places, [0, 2, 3])
+        context.invalidate()
+    }
+
+    @MainActor
+    func testAnOlderPlayedBriefKeepsItsAudioWhileOffline() async throws {
+        let (context, feed, _) = try await audioContext(count: 9)
+        let state = context.appState
+        await state.loadSummaries()
+        await state.download?.value
+        let older = state.summaries[8]
+        _ = try await state.cacheService.saveAudio(FeedTransport.audio(older.date), for: XCTUnwrap(older.audio))
+
+        await feed.goOffline()
+        await state.loadSummaries()
+        await state.download?.value
+        XCTAssertTrue(state.isOffline)
+        let places = await saved(context)
+        XCTAssertEqual(places, Array(0..<7) + [8])
+        context.invalidate()
+    }
+
+    @MainActor
+    func testClearingTheCacheStopsTheDownloads() async throws {
+        let (context, _, _) = try await audioContext(count: 9)
+        await context.appState.loadSummaries()
+        let download = try XCTUnwrap(context.appState.download)
+        await context.appState.clearCache()
+        await download.value
+        let places = await saved(context)
+        XCTAssertEqual(places, [])
+        context.invalidate()
+    }
+
+    /// A page in a window whose path the test can change.
+    @MainActor
+    private func screen(_ box: PathBox, in context: PilotReaderContext,
+                        @ViewBuilder root: @escaping (Binding<NavigationPath>) -> some View) async throws -> (UIWindow, UINavigationController) {
         func stack(_ controller: UIViewController?) -> UINavigationController? {
             controller as? UINavigationController ?? controller?.children.lazy.compactMap { stack($0) }.first
         }
-        let box = PathBox()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView: PathScreen(box: box, root: root)
@@ -685,7 +807,37 @@ final class PilotReaderIntegrationTests: XCTestCase {
         addTeardownBlock { @MainActor in window.isHidden = true }
         try await wait("The first page is on screen") { stack(window.rootViewController)?.viewControllers.count == 1 }
         try await Task.sleep(for: .milliseconds(500)) // iOS never slides while the first screen is still appearing.
-        let navigation = try XCTUnwrap(stack(window.rootViewController))
+        return (window, try XCTUnwrap(stack(window.rootViewController)))
+    }
+
+    @MainActor
+    func testTheSearchFieldStaysBesideTheButtonsAfterReadingABrief() async throws {
+        func field(_ view: UIView) -> UITextField? { view as? UITextField ?? view.subviews.lazy.compactMap { field($0) }.first }
+        let context = try await context(root: root(), transport: ListTransport([(200, Self.goodList)]))
+        await context.appState.loadSummaries()
+        let box = PathBox()
+        let (window, navigation) = try await screen(box, in: context) { HomeViewContent(query: "saved", isSearching: true, navigationPath: $0) }
+        func place() throws -> CGRect { let field = try XCTUnwrap(field(window)); return field.convert(field.bounds, to: window) }
+        let before = try place()
+        XCTAssertGreaterThan(before.width, window.bounds.width * 0.45, "It fills the header")
+
+        Binding(get: { box.path }, set: { box.path = $0 }).open(try XCTUnwrap(context.appState.summaries.first))
+        try await Task.sleep(for: .milliseconds(300))
+        try XCTUnwrap(navigation.topViewController?.navigationItem.backAction).performWithSender(nil, target: nil)
+        try await Task.sleep(for: .milliseconds(300))
+        let after = try place()
+        XCTAssertEqual(after.minX, before.minX, accuracy: 1)
+        XCTAssertEqual(after.width, before.width, accuracy: 1)
+        XCTAssertLessThan(after.maxX, window.bounds.width - 100, "The buttons stay clear")
+        context.invalidate()
+    }
+
+    /// Opens each page from the root, goes back, and fails if anything slides.
+    @MainActor
+    private func assertAtOnce(_ pages: [(String, any Hashable)], in context: PilotReaderContext,
+                              @ViewBuilder root: @escaping (Binding<NavigationPath>) -> some View) async throws {
+        let box = PathBox()
+        let (_, navigation) = try await screen(box, in: context, root: root)
 
         func moves(_ action: () -> Void) async throws -> Bool {
             var moved = false
@@ -876,22 +1028,31 @@ private actor FeedTransport: PilotTransport {
     private(set) var mostAtOnce = 0
     private(set) var paths: [String] = []
     private var active = 0
+    private var isOffline = false
+    func goOffline() { isOffline = true }
     func forget() { paths = [] }
     private let broken: Int?
     private let status: Int
-    init(count: Int, broken: Int? = nil, status: Int = 200) {
-        self.broken = broken; self.status = status
+    private let hasAudio: Bool
+    /// The audio of the brief from this day.
+    static func audio(_ date: String) -> Data { Data("audio of \(date)".utf8) }
+    init(count: Int, broken: Int? = nil, status: Int = 200, hasAudio: Bool = false) {
+        self.broken = broken; self.status = status; self.hasAudio = hasAudio
         dates = (0..<count).map { String(format: "2026-%02d-%02d", 12 - $0 / 28, 28 - $0 % 28) }
     }
     func send(_ request: URLRequest) async throws -> (Data, Int) {
         guard let last = request.url?.lastPathComponent else { throw URLError(.badURL) }
+        if isOffline { throw URLError(.notConnectedToInternet) }
         paths.append(last)
         if last == "me" { return (Data(#"{"id":"11111111-1111-1111-1111-111111111111","email":"pilot@example.com","is_admin":false}"#.utf8), 200) }
         if last == "feeds" {
             return (Data(#"[{"id":"33333333-3333-3333-3333-333333333333","slug":"engineering","is_active":true,"member":true}]"#.utf8), 200)
         }
         if last == "briefs" {
-            let rows = dates.map { #"{"date":"\#($0)","article_title":"T","article_url":"https://example.com/a","snippet":"S"}"# }
+            let rows = try dates.map { date in
+                let audio = hasAudio ? try JSONEncoder().encode(BriefAudio.fixture(Self.audio(date), date: date)) : Data("null".utf8)
+                return #"{"date":"\#(date)","article_title":"T","article_url":"https://example.com/a","snippet":"S","audio":\#(String(decoding: audio, as: UTF8.self))}"#
+            }
             return (Data("[\(rows.joined(separator: ","))]".utf8), 200)
         }
         asked.append(last)

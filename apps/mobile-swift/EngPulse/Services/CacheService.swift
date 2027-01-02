@@ -1,5 +1,15 @@
 import Foundation
 
+/// How many of the newest briefs have their audio saved ahead. Off saves only what was played.
+enum OfflineAudio: Int, CaseIterable {
+    case off = 0, week = 7, month = 30
+
+    static let key = "offlineAudioBriefs"
+    static var current: Self { (UserDefaults.standard.object(forKey: key) as? Int).flatMap(Self.init) ?? .week }
+    /// How many files stay on the phone.
+    var kept: Int { self == .off ? 20 : rawValue }
+}
+
 // MARK: - Cache Service
 actor CacheService {
     private let fileManager = FileManager.default
@@ -114,8 +124,8 @@ actor CacheService {
         return cacheDirectory.appendingPathComponent("audio_\(audio.id).flac")
     }
 
-    /// Keep the newest files, and none of the formats older builds saved.
-    func cleanupOldAudio(keepCount: Int = 20) async {
+    /// Keeps the audio of the wanted briefs, then the files saved last, and none of the formats older builds saved.
+    func cleanupOldAudio(keeping wanted: [BriefAudio] = [], count: Int = OfflineAudio.off.kept) async {
         guard let contents = try? fileManager.contentsOfDirectory(
             at: cacheDirectory,
             includingPropertiesForKeys: [.creationDateKey],
@@ -126,17 +136,18 @@ actor CacheService {
         for file in saved where file.pathExtension != "flac" { try? fileManager.removeItem(at: file) }
         let audioFiles = saved.filter { $0.pathExtension == "flac" }
 
-        guard audioFiles.count > keepCount else { return }
+        guard audioFiles.count > count else { return }
 
-        // Sort by creation date (newest first)
+        let wantedNames = Set(wanted.map { "audio_\($0.id).flac" })
         let sortedFiles = audioFiles.sorted { file1, file2 in
+            let isWanted1 = wantedNames.contains(file1.lastPathComponent)
+            if isWanted1 != wantedNames.contains(file2.lastPathComponent) { return isWanted1 }
             let date1 = (try? file1.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? Date.distantPast
             let date2 = (try? file2.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? Date.distantPast
             return date1 > date2
         }
 
-        // Delete files beyond keepCount
-        for file in sortedFiles.dropFirst(keepCount) {
+        for file in sortedFiles.dropFirst(count) {
             try? fileManager.removeItem(at: file)
         }
     }

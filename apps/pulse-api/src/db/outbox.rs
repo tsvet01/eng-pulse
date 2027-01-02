@@ -56,13 +56,32 @@ pub async fn tokens(
         Some(false) => return Ok(Err("preference_off")),
         Some(true) => {}
     }
-    let tokens: Vec<(String, bool)> = sqlx::query_as("select token, environment='sandbox' from device_tokens where user_id=$1 and platform='ios' and is_active order by token")
-        .bind(l.user_id).fetch_all(pool).await?;
+    let tokens = phones(pool, l.user_id).await?;
     Ok(if tokens.is_empty() {
         Err("no_device")
     } else {
         Ok(tokens)
     })
+}
+
+/// Active iOS tokens of an account as (token, is_sandbox).
+pub async fn phones(pool: &PgPool, user_id: Uuid) -> sqlx::Result<Vec<(String, bool)>> {
+    sqlx::query_as("select token, environment='sandbox' from device_tokens where user_id=$1 and platform='ios' and is_active order by token")
+        .bind(user_id).fetch_all(pool).await
+}
+
+#[derive(Debug, sqlx::FromRow)]
+pub struct LastAlert {
+    pub date: NaiveDate,
+    pub state: String,
+    pub reason: Option<String>,
+    pub at: DateTime<Utc>,
+}
+
+/// What happened to the account's newest daily alert.
+pub async fn last_alert(pool: &PgPool, user_id: Uuid) -> sqlx::Result<Option<LastAlert>> {
+    sqlx::query_as("select date, state, last_error as reason, updated_at as at from notification_outbox where user_id=$1 and channel='push' order by date desc limit 1")
+        .bind(user_id).fetch_optional(pool).await
 }
 
 pub async fn deactivate_token(

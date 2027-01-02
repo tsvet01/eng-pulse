@@ -20,9 +20,13 @@ struct BriefAudioLoader: Sendable {
         self.session = session
     }
 
-    func data(for audio: BriefAudio) async throws -> Data {
+    /// A download `ahead` of playing waits for Wi-Fi.
+    func data(for audio: BriefAudio, ahead: Bool = false) async throws -> Data {
         guard audio.isTrusted, let url = URL(string: audio.url) else { throw LoadError.untrusted }
-        let (data, response) = try await session.data(from: url)
+        var request = URLRequest(url: url)
+        request.allowsExpensiveNetworkAccess = !ahead
+        request.allowsConstrainedNetworkAccess = !ahead
+        let (data, response) = try await session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else { throw LoadError.badStatus(status) }
         let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
