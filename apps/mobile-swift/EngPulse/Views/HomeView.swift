@@ -38,7 +38,7 @@ struct HomeViewContent: View {
         }
         .navigationDestination(for: String.self) { value in
             if value == "settings" {
-                SettingsView().quickPage()
+                SettingsView(path: $navigationPath).quickPage()
             }
         }
         .toolbar {

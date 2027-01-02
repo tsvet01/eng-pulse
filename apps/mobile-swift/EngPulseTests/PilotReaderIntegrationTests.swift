@@ -533,7 +533,7 @@ final class PilotReaderIntegrationTests: XCTestCase {
     @MainActor
     func testTitlesShowUnderTheListHeaderButNotBehindHeaderText() async throws {
         let (context, pages) = try await headerPages()
-        for (name, view) in pages + [("settings", AnyView(SettingsView()))] {
+        for (name, view) in pages + [("settings", AnyView(SettingsView(path: .constant(NavigationPath()))))] {
             let (window, scroll) = try await page(view, in: context)
             let header = Int(window.safeAreaInsets.top)..<Int(scroll.adjustedContentInset.top) - 14 // The row of buttons.
             XCTAssertFalse(textLines(in: window).contains { header.contains($0) }, name)
@@ -587,7 +587,7 @@ final class PilotReaderIntegrationTests: XCTestCase {
     func testEverySettingsPageStartsRightBelowTheHeader() async throws {
         let (services, model, user) = try await services(isAdmin: true)
         let context = try XCTUnwrap(services.pilotReader)
-        for (name, view) in [("settings", AnyView(SettingsView(services: services))),
+        for (name, view) in [("settings", AnyView(SettingsView(services: services, path: .constant(NavigationPath())))),
             ("account", AnyView(PilotAccountPage(model: model, user: user))),
             ("invitations", AnyView(PilotInvitePage(model: model))), ("testing", AnyView(PilotTestingPage()))] {
             let (window, scroll) = try await page(view, in: context)
@@ -606,7 +606,7 @@ final class PilotReaderIntegrationTests: XCTestCase {
             let (services, model, _) = try await services(isAdmin: isAdmin)
             let reader = try XCTUnwrap(services.pilotReader)
             XCTAssertEqual(reader.appState.isAdmin, isAdmin, "Articles offer the shadow version to admins only")
-            let (_, scroll) = try await page(SettingsView(services: services), in: reader)
+            let (_, scroll) = try await page(SettingsView(services: services, path: .constant(NavigationPath())), in: reader)
             heights.append(scroll.contentSize.height)
             await model.signOut()
         }
@@ -669,26 +669,21 @@ final class PilotReaderIntegrationTests: XCTestCase {
         context.invalidate()
     }
 
+    /// Opens each page from the root, goes back, and fails if anything slides.
     @MainActor
-    func testPagesOpenAndCloseAtOnce() async throws {
-        final class Box: ObservableObject { @Published var path = NavigationPath() }
-        struct Screen: View {
-            @ObservedObject var box: Box
-            var body: some View { NavigationStack(path: $box.path) { HomeViewContent(navigationPath: $box.path) } }
-        }
+    private func assertAtOnce(_ pages: [(String, any Hashable)], in context: PilotReaderContext,
+                              @ViewBuilder root: @escaping (Binding<NavigationPath>) -> some View) async throws {
         func stack(_ controller: UIViewController?) -> UINavigationController? {
             controller as? UINavigationController ?? controller?.children.lazy.compactMap { stack($0) }.first
         }
-        let context = try await context(root: root(), transport: ListTransport([(200, Self.goodList)]))
-        await context.appState.loadSummaries()
-        let box = Box()
+        let box = PathBox()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: Screen(box: box)
+        window.rootViewController = UIHostingController(rootView: PathScreen(box: box, root: root)
             .environmentObject(context.appState).environmentObject(context.ttsService))
         window.isHidden = false
         addTeardownBlock { @MainActor in window.isHidden = true }
-        try await wait("The list is on screen") { stack(window.rootViewController)?.viewControllers.count == 1 }
+        try await wait("The first page is on screen") { stack(window.rootViewController)?.viewControllers.count == 1 }
         try await Task.sleep(for: .milliseconds(500)) // iOS never slides while the first screen is still appearing.
         let navigation = try XCTUnwrap(stack(window.rootViewController))
 
@@ -703,9 +698,8 @@ final class PilotReaderIntegrationTests: XCTestCase {
         }
 
         let path = Binding(get: { box.path }, set: { box.path = $0 })
-        let brief = try XCTUnwrap(context.appState.summaries.first)
-        for (name, open) in [("brief", { path.open(brief) }), ("settings", { path.open("settings") })] {
-            let opening = try await moves(open)
+        for (name, page) in pages {
+            let opening = try await moves { path.open(page) }
             XCTAssertEqual(navigation.viewControllers.count, 2, name)
             XCTAssertFalse(opening, name)
 
@@ -715,7 +709,23 @@ final class PilotReaderIntegrationTests: XCTestCase {
             XCTAssertFalse(closing, name)
             XCTAssertTrue(box.path.isEmpty, "\(name): the app knows the page was closed, so it can be opened again")
         }
+    }
+
+    @MainActor
+    func testPagesOpenAndCloseAtOnce() async throws {
+        let context = try await context(root: root(), transport: ListTransport([(200, Self.goodList)]))
+        await context.appState.loadSummaries()
+        let brief = try XCTUnwrap(context.appState.summaries.first)
+        try await assertAtOnce([("brief", brief), ("settings", "settings")], in: context) { HomeViewContent(navigationPath: $0) }
         context.invalidate()
+    }
+
+    @MainActor
+    func testThePagesInsideSettingsOpenAndCloseAtOnce() async throws {
+        let (services, model, _) = try await services(isAdmin: true)
+        let context = try XCTUnwrap(services.pilotReader)
+        try await assertAtOnce(SettingsRoute.allCases.map { ("\($0)", $0) }, in: context) { SettingsView(services: services, path: $0) }
+        await model.signOut()
     }
 
     // MARK: - A failed refresh
@@ -797,6 +807,14 @@ private struct ReaderTestCredentials: PilotCredentialStorage {
 }
 private struct OfflineTransport: PilotTransport {
     func send(_ request: URLRequest) async throws -> (Data, Int) { throw URLError(.notConnectedToInternet) }
+}
+
+private final class PathBox: ObservableObject { @Published var path = NavigationPath() }
+
+private struct PathScreen<Root: View>: View {
+    @ObservedObject var box: PathBox
+    let root: (Binding<NavigationPath>) -> Root
+    var body: some View { NavigationStack(path: $box.path) { root($box.path) } }
 }
 
 private struct ShadowTransport: PilotTransport {
