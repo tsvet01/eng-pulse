@@ -12,7 +12,7 @@ Native iOS app for viewing AI-curated daily software engineering summaries.
 - **Text-to-Speech**: Listen to articles at an adjustable speed
 - **CarPlay**: Browse articles in the car and listen to a single article or a playlist with auto-advance
 - **Push Notifications**: APNs integration for new summary alerts
-- **Offline Support**: Local caching for offline reading
+- **Offline Support**: The newest 30 briefs are saved for reading. Settings → Offline audio also saves the audio of the newest 7 (default) or 30 on Wi-Fi, while the app is open
 - **Pull to Refresh**: Manual refresh for latest content
 - **Share**: Share articles with other apps
 - **Original Links**: Direct links to source articles
@@ -65,7 +65,7 @@ This installs as a separate app from `org.tsvetkov.EngPulseSwift`, with separate
 
 The build defaults to `PILOT_AUTH_ENABLED=YES` for `org.tsvetkov.eng-pulse`. Native Apple and email-code sign-in use Supabase; `/v1/me` confirms admission and the active engineering membership gates feed reads. An admitted account opens the existing reading screen. All phone windows and CarPlay share one account, reader and playback service.
 
-The API returns the latest 100 brief summaries. The app prefetches the latest five complete V3 payloads and saves downloaded articles under the Supabase identity, API user and engineering feed. Playback positions and audio are account-scoped too. A cold offline restart requires a matching saved identity and prior API admission with verified active engineering membership; first-time accounts cannot enter during an outage. Sign-out closes every reader and stops playback. A server denial clears cached admission; revocation cannot be detected while fully offline. Pilot content never falls back to public GCS, and bearer tokens are sent only to the configured API.
+The API returns the latest 100 brief summaries. The app downloads the latest 30 complete V3 payloads and saves downloaded articles under the Supabase identity, API user and engineering feed. Playback positions and audio are account-scoped too. A cold offline restart requires a matching saved identity and prior API admission with verified active engineering membership; first-time accounts cannot enter during an outage. Sign-out closes every reader and stops playback. A server denial clears cached admission; revocation cannot be detected while fully offline. Pilot content never falls back to public GCS, and bearer tokens are sent only to the configured API.
 
 Returning accounts restore their verified identity locally and prepare saved summaries before the reader appears. Network admission checks and feed refresh run after that local restoration starts, so server latency does not delay saved articles. Local restoration uses the same plain background as the launch screen, without login, a heading, or placeholder cards; a spinner appears only if restoration takes longer than 300 ms and never delays the reader. A background access refusal still closes the reader and stops playback. When backgrounded, the pilot opts out of reusing the last screen snapshot on the next launch, since a fresh process opens the feed rather than restoring a previously open article.
 
@@ -166,7 +166,7 @@ func userNotificationCenter(_:didReceive:withCompletionHandler:)
 
 ### TTSService
 
-Plays the audio file the daily job made for the brief (`BriefAudio`). The file is checked against its hash and the last 20 are kept for offline use. If there is no file, or it does not arrive within 20 seconds, the phone reads the text itself and the player says "On-device voice". The app holds no speech key.
+Plays the audio file the daily job made for the brief (`BriefAudio`). The file is checked against its hash. Settings → Offline audio decides which files stay on the phone; Off keeps the last 20 played. If there is no file, or it does not arrive within 20 seconds, the phone reads the text itself and the player says "On-device voice". The app holds no speech key.
 
 ## CarPlay
 

@@ -462,6 +462,16 @@ final class PlaybackTransport: @unchecked Sendable {
         }
         action?()
     }
+    /// Answers every later request with `reply`; nil means there is no connection.
+    func serve(_ reply: @escaping @Sendable (URL) -> Data?) {
+        onRequest = { [weak self] in
+            guard let self else { return }
+            let last = request(count - 1)
+            serve(reply)
+            guard let url = last.request.url, let body = reply(url) else { last.fail(URLError(.notConnectedToInternet)); return }
+            last.respond(status: 200, body: body)
+        }
+    }
     func close() {
         session.invalidateAndCancel()
         PlaybackURLProtocol.unregister(id: id)

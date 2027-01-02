@@ -47,7 +47,7 @@ Google's long-audio API is not an option: it shuts down on 2027-01-28.
 
 - **Play order:** cached file, then download, then on-device speech. The app accepts only HTTPS URLs in our bucket and checks size and `sha256` before caching.
 - **Fallback:** no `audio`, offline, HTTP error, bad file, no data for 8 seconds, or not ready after 20 seconds. The player shows "On-device voice". A playlist continues instead of stopping. If the phone's audio output itself is unavailable, the current error stays.
-- **Offline:** a brief's audio is kept after its first play, as today (20 most recent files).
+- **Offline:** Settings → Offline audio (Off, 7 or 30 briefs; 7 by default, since 2 January 2027). The number is both what is downloaded and what is kept: the newest briefs first, then the files saved last. Downloads run on Wi-Fi while the app is open. Off keeps the last 20 played files and downloads nothing ahead. Offline, nothing is removed. Not chosen: a limit in MB, separate numbers to download and keep, a Wi-Fi switch.
 - **Speech Rate:** kept and applied at playback, without changing pitch. The default plays the file untouched. The slider's range maps to 0.63x–1.25x of the file.
 - **Voice Pitch:** slider removed. Shifting pitch on the phone would mean replacing the player that the playback-recovery work hardened, and would sound worse than the original voice.
 

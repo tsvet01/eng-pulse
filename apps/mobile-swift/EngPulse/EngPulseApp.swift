@@ -141,6 +141,9 @@ class AppState: ObservableObject {
     let isAdmin: Bool
     private var activeLoad: Task<Void, Never>?
     private(set) var download: Task<Void, Never>?
+    private let audioLoader: BriefAudioLoader
+    /// Audio files saved ahead since the start, so Settings can follow the size.
+    @Published private(set) var savedAudio = 0
     private let pilotReader: PilotFeedReader?
     private let readStore: PilotReadStore?
     private let scope: String?
@@ -148,13 +151,15 @@ class AppState: ObservableObject {
     private var didLoadPilotCache = false
 
     init(cacheService: CacheService = CacheService(), pilotReader: PilotFeedReader? = nil,
-         pilotFeedback: PilotFeedbackModel? = nil, readStore: PilotReadStore? = nil, scope: String? = nil, isAdmin: Bool = false) {
+         pilotFeedback: PilotFeedbackModel? = nil, readStore: PilotReadStore? = nil, scope: String? = nil, isAdmin: Bool = false,
+         audioLoader: BriefAudioLoader = BriefAudioLoader()) {
         self.cacheService = cacheService
         self.pilotReader = pilotReader
         self.pilotFeedback = pilotFeedback
         self.readStore = readStore
         self.scope = scope
         self.isAdmin = isAdmin
+        self.audioLoader = audioLoader
         readDates = readStore?.load() ?? []
         isLoading = pilotReader != nil
     }
@@ -225,7 +230,7 @@ class AppState: ObservableObject {
             summaries = result.items.map(pilotSummary)
             isOffline = result.offline
             didRefreshFail = false
-            downloadNewest(reader)
+            downloadNewest(reader, cleansUp: !result.offline)
         } catch {
             guard isActive, !Task.isCancelled else { return }
             isOffline = false
@@ -283,6 +288,7 @@ class AppState: ObservableObject {
     }
 
     func clearCache() async {
+        download?.cancel()
         try? await pilotReader?.clearCache()
         await cacheService.clearAll()
     }
@@ -295,15 +301,38 @@ class AppState: ObservableObject {
         return await cacheService.formattedCacheSize()
     }
 
-    /// Gets a month of briefs ready to open, one at a time. Skips a broken one. Stops without a connection; the next refresh goes on.
-    private func downloadNewest(_ reader: PilotFeedReader) {
+    /// Downloads or removes audio after another number was chosen.
+    func offlineAudioChanged() {
+        if let pilotReader, isActive { downloadNewest(pilotReader, cleansUp: true) }
+    }
+
+    /// Gets a month of briefs ready to open, then the chosen audio, one at a time. Skips a broken one. Stops without a connection; the next refresh goes on.
+    private func downloadNewest(_ reader: PilotFeedReader, cleansUp: Bool) {
         download?.cancel()
         download = Task(priority: .utility) { [dates = summaries.prefix(30).map(\.date)] in
             for date in dates where reader.opened(date: date) == nil {
                 guard !Task.isCancelled, reader.isActive else { return }
                 do { _ = try await reader.document(date: date) } catch { if pilotAllowsOffline(error) { return } }
             }
+            await downloadAudio(reader, cleansUp: cleansUp)
         }
+    }
+
+    private func downloadAudio(_ reader: PilotFeedReader, cleansUp: Bool) async {
+        let choice = OfflineAudio.current
+        let wanted = summaries.prefix(choice.rawValue).compactMap(\.audio)
+        for audio in wanted {
+            guard !Task.isCancelled, reader.isActive else { return }
+            if await cacheService.audioURL(for: audio) != nil { continue }
+            do {
+                let data = try await audioLoader.data(for: audio, ahead: true)
+                guard !Task.isCancelled, reader.isActive else { return }
+                _ = try await cacheService.saveAudio(data, for: audio)
+                savedAudio += 1
+            } catch is URLError { break } catch {}
+        }
+        guard cleansUp, !Task.isCancelled, reader.isActive else { return }
+        await cacheService.cleanupOldAudio(keeping: wanted, count: choice.kept)
     }
 
     private func prefetchArticles(_ articles: [Summary]) {
