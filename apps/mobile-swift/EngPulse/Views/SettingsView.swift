@@ -182,7 +182,7 @@ struct SettingsView: View {
         case .account: if let account { PilotAccountPage(model: account.model, user: account.user) }
         case .interests: if let context = services.pilotReader { PilotPreferencesView(model: context.preferences) }
         case .invitations: if let account { PilotInvitePage(model: account.model) }
-        case .testing: PilotTestingPage()
+        case .testing: if let account { PilotTestingPage(model: account.model) }
         }
     }
 

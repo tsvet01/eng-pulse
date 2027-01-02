@@ -4,8 +4,9 @@ import SwiftUI
 struct HomeViewContent: View {
     @EnvironmentObject var summariesStore: AppState
     @EnvironmentObject private var ttsService: TTSService
-    @State private var query = ""
-    @State private var isSearching = false
+    @State var query = ""
+    @State var isSearching = false
+    @State private var width: CGFloat = 0
     @FocusState private var isFieldFocused: Bool
     @Binding var navigationPath: NavigationPath
 
@@ -24,6 +25,7 @@ struct HomeViewContent: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: Summary.self) { summary in
             DetailView(
@@ -42,6 +44,9 @@ struct HomeViewContent: View {
             }
         }
         .toolbar {
+            if isSearching, !summariesStore.summaries.isEmpty {
+                ToolbarItem(placement: .principal) { searchField }
+            }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if !summariesStore.summaries.isEmpty {
                     Button {
@@ -63,9 +68,6 @@ struct HomeViewContent: View {
                 }
                 .accessibilityLabel("Settings")
             }
-        }
-        .safeAreaInset(edge: .top) {
-            if isSearching, !summariesStore.summaries.isEmpty { searchField }
         }
         // Otherwise the keyboard comes back over the list after reading a brief.
         .onChange(of: navigationPath.count) {
@@ -119,6 +121,11 @@ struct HomeViewContent: View {
         .refreshable { await summariesStore.refreshSummaries() }
     }
 
+    /// The header does not keep a flexible field clear of the buttons, so their width is left free here.
+    private var searchSpace: (beside: CGFloat, height: CGFloat) {
+        if #available(iOS 26, *) { (beside: 146, height: 44) } else { (beside: 158, height: 36) }
+    }
+
     private var searchField: some View {
         TextField("Search", text: $query)
             .focused($isFieldFocused)
@@ -126,13 +133,8 @@ struct HomeViewContent: View {
             .submitLabel(.search)
             .onAppear { isFieldFocused = query.isEmpty }
             .padding(.horizontal, 16)
-            .frame(minHeight: 44)
-            .background(Color.panel, in: RoundedRectangle(cornerRadius: DesignTokens.cornerRadius))
-            .frame(maxWidth: 720 - 2 * DesignTokens.pagePadding)
-            .padding(.horizontal, DesignTokens.pagePadding)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity)
-            .background(Color.surface)
+            .frame(width: max(0, min(720, width - searchSpace.beside)), height: searchSpace.height)
+            .background(Color.panel, in: Capsule())
     }
 
     private var status: String? {

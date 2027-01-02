@@ -67,6 +67,7 @@
 		AC100010 /* PilotReaderIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC200010 /* PilotReaderIntegrationTests.swift */; };
 		AC100011 /* BriefAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC200011 /* BriefAudio.swift */; };
 		AC100012 /* BriefComparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC200012 /* BriefComparison.swift */; };
+		AC100013 /* PilotAlertReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC200013 /* PilotAlertReport.swift */; };
 		PC100001 /* PlaybackChromeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = PC200001 /* PlaybackChromeTests.swift */; };
 		F10001A1 /* TextStyleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10001A2 /* TextStyleTests.swift */; };
 		F1000111 /* BriefListTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000112 /* BriefListTests.swift */; };
@@ -159,6 +160,7 @@
 		AC200009 /* PilotFeedReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pilot/PilotFeedReader.swift; sourceTree = "<group>"; };
 		AC200011 /* BriefAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pilot/BriefAudio.swift; sourceTree = "<group>"; };
 		AC200012 /* BriefComparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pilot/BriefComparison.swift; sourceTree = "<group>"; };
+		AC200013 /* PilotAlertReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pilot/PilotAlertReport.swift; sourceTree = "<group>"; };
 		AC200010 /* PilotReaderIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotReaderIntegrationTests.swift; sourceTree = "<group>"; };
 		PC200001 /* PlaybackChromeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackChromeTests.swift; sourceTree = "<group>"; };
 		F10001A2 /* TextStyleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextStyleTests.swift; sourceTree = "<group>"; };
@@ -224,6 +226,7 @@
 				AC200009 /* PilotFeedReader.swift */,
 				AC200011 /* BriefAudio.swift */,
 				AC200012 /* BriefComparison.swift */,
+				AC200013 /* PilotAlertReport.swift */,
 				F1000092 /* PilotReadStore.swift */,
 				AC200003 /* PilotAPIClient.swift */,
 				AC200002 /* PilotAuthClient.swift */,
@@ -457,6 +460,7 @@
 				AC100009 /* PilotFeedReader.swift in Sources */,
 				AC100011 /* BriefAudio.swift in Sources */,
 				AC100012 /* BriefComparison.swift in Sources */,
+				AC100013 /* PilotAlertReport.swift in Sources */,
 				F1000091 /* PilotReadStore.swift in Sources */,
 				AC100003 /* PilotAPIClient.swift in Sources */,
 				AC100002 /* PilotAuthClient.swift in Sources */,

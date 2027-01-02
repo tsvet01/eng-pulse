@@ -1,9 +1,19 @@
-use crate::{auth::extractors::AdminUser, db::invites, error::ApiError, state::AppState};
+use crate::{
+    auth::extractors::AdminUser,
+    db::{invites, outbox},
+    error::ApiError,
+    notify,
+    state::AppState,
+};
 use axum::{extract::State, http::StatusCode, routing::post, Json, Router};
+use chrono::{SecondsFormat, Utc};
 use serde::Deserialize;
+use serde_json::{json, Value};
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/admin/invites", post(mint))
+    Router::new()
+        .route("/admin/invites", post(mint))
+        .route("/admin/push-test", post(push_test))
 }
 
 #[derive(Deserialize, Default)]
@@ -44,4 +54,19 @@ async fn mint(
     };
     let inv = invites::create(&state.pool, admin.id, max_uses, expires_at).await?;
     Ok((StatusCode::CREATED, Json(inv)))
+}
+
+/// Alerts the admin's own phones and says what happened to their last daily alert.
+async fn push_test(
+    State(state): State<AppState>,
+    AdminUser(admin): AdminUser,
+) -> Result<Json<Value>, ApiError> {
+    let apns = state.apns.as_deref();
+    let apns = apns.ok_or(ApiError::Unavailable("pushes are turned off"))?;
+    let phones = notify::send_test(&state.pool, apns, admin.id, Utc::now()).await?;
+    let last_alert = outbox::last_alert(&state.pool, admin.id).await?.map(|l| {
+        json!({"date": l.date, "state": l.state, "reason": l.reason,
+            "at": l.at.to_rfc3339_opts(SecondsFormat::Secs, true)})
+    });
+    Ok(Json(json!({"phones": phones, "last_alert": last_alert})))
 }

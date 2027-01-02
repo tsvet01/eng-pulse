@@ -1,4 +1,4 @@
-use crate::{auth::jwks::JwksCache, config::Config};
+use crate::{auth::jwks::JwksCache, config::Config, notify::apns::Apns};
 use axum::extract::FromRef;
 use sqlx::PgPool;
 use std::sync::Arc;
@@ -8,6 +8,8 @@ pub struct AppState {
     pub pool: PgPool,
     pub cfg: Arc<Config>,
     pub jwks: Arc<JwksCache>,
+    /// Missing while pushes are turned off.
+    pub apns: Option<Arc<Apns>>,
 }
 
 impl FromRef<AppState> for PgPool {

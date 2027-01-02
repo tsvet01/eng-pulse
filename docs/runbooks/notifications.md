@@ -32,6 +32,10 @@ On a re-enable, rows still `pending` from before the flag was turned off are sen
 update notification_outbox set state='skipped', last_error='operator', lease_expires_at=null where state='pending';
 ```
 
+## Test
+
+Admins: Settings → Testing → "Send a test alert". It calls `POST /admin/push-test`, which alerts every phone registered to that admin and shows Apple's answer and what happened to the last daily alert. Apple accepting an alert does not prove that the phone showed it.
+
 ## Inspect
 
 Backlog:

@@ -589,7 +589,7 @@ final class PilotReaderIntegrationTests: XCTestCase {
         let context = try XCTUnwrap(services.pilotReader)
         for (name, view) in [("settings", AnyView(SettingsView(services: services, path: .constant(NavigationPath())))),
             ("account", AnyView(PilotAccountPage(model: model, user: user))),
-            ("invitations", AnyView(PilotInvitePage(model: model))), ("testing", AnyView(PilotTestingPage()))] {
+            ("invitations", AnyView(PilotInvitePage(model: model))), ("testing", AnyView(PilotTestingPage(model: model)))] {
             let (window, scroll) = try await page(view, in: context)
             let header = Int(scroll.adjustedContentInset.top)
             let first = try XCTUnwrap(textLines(in: window).first, name)
@@ -669,14 +669,13 @@ final class PilotReaderIntegrationTests: XCTestCase {
         context.invalidate()
     }
 
-    /// Opens each page from the root, goes back, and fails if anything slides.
+    /// A page in a window whose path the test can change.
     @MainActor
-    private func assertAtOnce(_ pages: [(String, any Hashable)], in context: PilotReaderContext,
-                              @ViewBuilder root: @escaping (Binding<NavigationPath>) -> some View) async throws {
+    private func screen(_ box: PathBox, in context: PilotReaderContext,
+                        @ViewBuilder root: @escaping (Binding<NavigationPath>) -> some View) async throws -> (UIWindow, UINavigationController) {
         func stack(_ controller: UIViewController?) -> UINavigationController? {
             controller as? UINavigationController ?? controller?.children.lazy.compactMap { stack($0) }.first
         }
-        let box = PathBox()
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView: PathScreen(box: box, root: root)
@@ -685,7 +684,37 @@ final class PilotReaderIntegrationTests: XCTestCase {
         addTeardownBlock { @MainActor in window.isHidden = true }
         try await wait("The first page is on screen") { stack(window.rootViewController)?.viewControllers.count == 1 }
         try await Task.sleep(for: .milliseconds(500)) // iOS never slides while the first screen is still appearing.
-        let navigation = try XCTUnwrap(stack(window.rootViewController))
+        return (window, try XCTUnwrap(stack(window.rootViewController)))
+    }
+
+    @MainActor
+    func testTheSearchFieldStaysBesideTheButtonsAfterReadingABrief() async throws {
+        func field(_ view: UIView) -> UITextField? { view as? UITextField ?? view.subviews.lazy.compactMap { field($0) }.first }
+        let context = try await context(root: root(), transport: ListTransport([(200, Self.goodList)]))
+        await context.appState.loadSummaries()
+        let box = PathBox()
+        let (window, navigation) = try await screen(box, in: context) { HomeViewContent(query: "saved", isSearching: true, navigationPath: $0) }
+        func place() throws -> CGRect { let field = try XCTUnwrap(field(window)); return field.convert(field.bounds, to: window) }
+        let before = try place()
+        XCTAssertGreaterThan(before.width, window.bounds.width * 0.45, "It fills the header")
+
+        Binding(get: { box.path }, set: { box.path = $0 }).open(try XCTUnwrap(context.appState.summaries.first))
+        try await Task.sleep(for: .milliseconds(300))
+        try XCTUnwrap(navigation.topViewController?.navigationItem.backAction).performWithSender(nil, target: nil)
+        try await Task.sleep(for: .milliseconds(300))
+        let after = try place()
+        XCTAssertEqual(after.minX, before.minX, accuracy: 1)
+        XCTAssertEqual(after.width, before.width, accuracy: 1)
+        XCTAssertLessThan(after.maxX, window.bounds.width - 100, "The buttons stay clear")
+        context.invalidate()
+    }
+
+    /// Opens each page from the root, goes back, and fails if anything slides.
+    @MainActor
+    private func assertAtOnce(_ pages: [(String, any Hashable)], in context: PilotReaderContext,
+                              @ViewBuilder root: @escaping (Binding<NavigationPath>) -> some View) async throws {
+        let box = PathBox()
+        let (_, navigation) = try await screen(box, in: context, root: root)
 
         func moves(_ action: () -> Void) async throws -> Bool {
             var moved = false

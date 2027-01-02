@@ -499,6 +499,35 @@ final class PilotAccountTests: XCTestCase {
         XCTAssertEqual(try body(request) as? [String: Int], ["max_uses": 5, "expires_in_days": 90])
     }
 
+    func testAdminSendsATestAlertThroughTheAdminRoute() async throws {
+        let auth = PilotAuthClient(configuration: .test, transport: RecordingTransport([]),
+            storage: MemoryCredentials(data: try JSONEncoder().encode(testSession())))
+        let transport = RecordingTransport([.ok(admittedUser), .ok("{\"phones\":[null,\"APNs 403 BadKey\"],\"last_alert\":{\"date\":\"2027-01-02\",\"state\":\"sent\",\"reason\":null,\"at\":\"2027-01-02T06:14:03Z\"}}")],
+            feeds: .ok(verifiedEngineeringFeed))
+        let model = PilotAccountModel(auth: auth, api: PilotAPIClient(configuration: .test, auth: auth, transport: transport))
+        await model.restore()
+        let report = try await model.sendTestAlert()
+        XCTAssertEqual(report.test, "Apple accepted it for 1 phone.\nNot sent: APNs 403 BadKey.")
+        XCTAssertEqual(report.lastDaily(timeZone: .gmt), "Last daily alert, for 2027-01-02: Apple accepted it at 06:14.")
+        let request = await transport.requests.last
+        XCTAssertEqual(request?.url?.absoluteString, "https://api.example.com/admin/push-test")
+        XCTAssertEqual(request?.httpMethod, "POST")
+    }
+
+    func testTheAlertReportSaysWhyNothingArrived() {
+        func report(_ state: String, _ reason: String?) -> PilotAlertReport {
+            PilotAlertReport(phones: [], last_alert: .init(date: "2027-01-02", state: state, reason: reason, at: "2027-01-02T06:14:03Z"))
+        }
+        XCTAssertEqual(report("sent", nil).test, "No phone is set up for alerts. Turn on Daily brief alerts first.")
+        for (state, reason, text) in [("skipped", "no_device", "not sent, no phone was set up"), ("skipped", "preference_off", "not sent, alerts were off"),
+            ("skipped", "expired", "not sent, expired"), ("failed", "APNs 400", "not sent, APNs 400"), ("pending", nil, "waiting to be sent"),
+            ("pending", "send timed out", "trying again, send timed out")] as [(String, String?, String)] {
+            XCTAssertEqual(report(state, reason).lastDaily(), "Last daily alert, for 2027-01-02: \(text).")
+        }
+        XCTAssertEqual(PilotAlertReport(phones: [nil, nil], last_alert: nil).test, "Apple accepted it for 2 phones.")
+        XCTAssertEqual(PilotAlertReport(phones: [nil], last_alert: nil).lastDaily(), "No daily alert has been queued yet.")
+    }
+
 }
 
 @MainActor

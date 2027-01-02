@@ -55,6 +55,12 @@ struct PilotAPIClient: Sendable {
         return invite.code
     }
 
+    func sendTestAlert(session: PilotSession) async throws -> PilotAlertReport {
+        let data = try await response(path: "push-test", method: "POST", version: .admin, session: session).data
+        guard let report = try? JSONDecoder().decode(PilotAlertReport.self, from: data) else { throw PilotError.invalidResponse }
+        return report
+    }
+
     private func userRequest(path: String, method: String, body: Data?, session: PilotSession) async throws -> PilotUser {
         let data = try await request(path: path, method: method, body: body, session: session)
         guard let user = try? JSONDecoder().decode(PilotUser.self, from: data) else { throw PilotError.invalidResponse }

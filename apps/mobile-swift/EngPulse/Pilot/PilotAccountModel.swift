@@ -169,6 +169,11 @@ final class PilotAccountModel: ObservableObject {
         return try await api.createInvite(maxUses: people, expiresInDays: 90, session: session)
     }
 
+    func sendTestAlert() async throws -> PilotAlertReport {
+        guard case .admitted(let session, _) = phase else { throw PilotError.signInRequired }
+        return try await api.sendTestAlert(session: session)
+    }
+
     func readerFailed(_ error: PilotError, session: PilotSession) {
         guard phase.session == session,
               [.accessDenied, .inviteRequired, .signInRequired, .sessionChanged].contains(error) else { return }
