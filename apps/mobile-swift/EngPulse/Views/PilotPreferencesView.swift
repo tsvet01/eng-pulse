@@ -2,9 +2,10 @@ import SwiftUI
 
 struct PilotPreferencesSettingsLink: View {
     @ObservedObject var model: PilotPreferencesModel
+    let open: () -> Void
 
     var body: some View {
-        PageLink(title: "Your interests", detail: summary, id: "preferences.open") { PilotPreferencesView(model: model) }
+        PageLink(title: "Your interests", detail: summary, id: "preferences.open", open: open)
     }
 
     private var summary: String {

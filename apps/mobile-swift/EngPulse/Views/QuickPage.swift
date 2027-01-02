@@ -7,16 +7,12 @@ extension View {
     }
 }
 
-/// Opens a page marked `quickPage()` without the standard slide.
-func withoutSlide(_ open: () -> Void) {
-    var transaction = Transaction()
-    transaction.disablesAnimations = true
-    withTransaction(transaction, open)
-}
-
 extension Binding where Value == NavigationPath {
+    /// Opens a page marked `quickPage()` without the standard slide. Pages opened with `isPresented` still slide.
     func open<Page: Hashable>(_ page: Page) {
-        withoutSlide { wrappedValue.append(page) }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { wrappedValue.append(page) }
     }
 }
 

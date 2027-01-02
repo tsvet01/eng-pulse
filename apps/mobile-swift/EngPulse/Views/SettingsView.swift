@@ -46,18 +46,18 @@ extension View {
     }
 }
 
-/// A row that opens another page at once.
-struct PageLink<Page: View>: View {
+/// The pages inside Settings.
+enum SettingsRoute: Hashable, CaseIterable { case account, interests, invitations, testing }
+
+/// A row that opens another page.
+struct PageLink: View {
     let title: String
     var detail: String?
     let id: String
-    @ViewBuilder let page: () -> Page
-    @State private var isOpen = false
+    let open: () -> Void
 
     var body: some View {
-        Button {
-            withoutSlide { isOpen = true }
-        } label: {
+        Button(action: open) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title).textStyle(.body)
@@ -73,12 +73,12 @@ struct PageLink<Page: View>: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(id)
-        .navigationDestination(isPresented: $isOpen) { page().quickPage() }
     }
 }
 
 struct SettingsView: View {
     var services = AppServices.shared
+    @Binding var path: NavigationPath
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @EnvironmentObject var appState: AppState
     @Environment(\.openURL) private var openURL
@@ -92,15 +92,13 @@ struct SettingsView: View {
         SettingsPage(title: "Settings") {
             if let account {
                 SettingsSection(title: "Account") {
-                    PageLink(title: account.user.email, id: "settings.account") {
-                        PilotAccountPage(model: account.model, user: account.user)
-                    }
+                    PageLink(title: account.user.email, id: "settings.account") { open(.account) }
                 }
             }
 
             SettingsSection(title: "Briefs") {
                 if let context = services.pilotReader {
-                    PilotPreferencesSettingsLink(model: context.preferences).id(context.id)
+                    PilotPreferencesSettingsLink(model: context.preferences) { open(.interests) }.id(context.id)
                 }
                 if let account, account.user.canUsePush, let push = account.model.push {
                     PilotPushSettings(model: push, preference: services.pilotReader?.pushPreference)
@@ -140,10 +138,10 @@ struct SettingsView: View {
                 .settingsRow()
             }
 
-            if let account, account.user.isAdmin {
+            if account?.user.isAdmin == true {
                 SettingsSection(title: "Admin") {
-                    PageLink(title: "Invitations", id: "settings.invitations") { PilotInvitePage(model: account.model) }
-                    PageLink(title: "Testing", id: "settings.testing") { PilotTestingPage() }
+                    PageLink(title: "Invitations", id: "settings.invitations") { open(.invitations) }
+                    PageLink(title: "Testing", id: "settings.testing") { open(.testing) }
                 }
             }
 
@@ -154,6 +152,7 @@ struct SettingsView: View {
                 valueRow("Version", "\(appVersion) (\(appBuild))")
             }
         }
+        .navigationDestination(for: SettingsRoute.self) { page($0).quickPage() }
         .task {
             if PilotBuild.allowsLegacyServices { loadReadCount() }
             await loadCacheSize()
@@ -171,6 +170,20 @@ struct SettingsView: View {
     private var account: (model: PilotAccountModel, user: PilotUser)? {
         guard let model = services.pilotAccountModel, case .admitted(_, let user) = model.phase else { return nil }
         return (model, user)
+    }
+
+    private func open(_ page: SettingsRoute) {
+        if path.count == 1 { $path.open(page) } // A double tap opens it once.
+    }
+
+    @ViewBuilder
+    private func page(_ page: SettingsRoute) -> some View {
+        switch page {
+        case .account: if let account { PilotAccountPage(model: account.model, user: account.user) }
+        case .interests: if let context = services.pilotReader { PilotPreferencesView(model: context.preferences) }
+        case .invitations: if let account { PilotInvitePage(model: account.model) }
+        case .testing: PilotTestingPage()
+        }
     }
 
     private func valueRow(_ title: String, _ value: String) -> some View {
@@ -319,7 +332,7 @@ private struct PilotPushSettings: View {
 }
 
 #Preview {
-    SettingsView()
+    SettingsView(path: .constant(NavigationPath()))
         .environmentObject(AppState())
         .environmentObject(TTSService())
 }
