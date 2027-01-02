@@ -96,9 +96,10 @@ const SELECTION_SNIPPET_CHARS: usize = 1000;
 /// Manifest-less summary id for the shadow V3 lane; never written to manifest.json.
 const SHADOW_SUMMARY_ID: &str = "v3-shadow";
 
-/// Empty or unset SHADOW_MODEL disables the shadow lane.
-fn shadow_model_from(env_val: Option<String>) -> Option<String> {
-    env_val.filter(|m| !m.is_empty())
+/// Empty or unset SHADOW_MODEL disables the shadow lane, and so does a model
+/// equal to the brief's writer.
+fn shadow_model_from(env_val: Option<String>, writer: &str) -> Option<String> {
+    env_val.filter(|m| !m.is_empty() && m != writer)
 }
 
 /// Head-to-head judge instruction; scores alone saturate at the ceiling.
@@ -111,8 +112,8 @@ fn pairwise_instruction(has_shadow: bool) -> &'static str {
     }
 }
 
-fn shadow_model() -> Option<String> {
-    shadow_model_from(std::env::var("SHADOW_MODEL").ok())
+fn shadow_model(writer: &str) -> Option<String> {
+    shadow_model_from(std::env::var("SHADOW_MODEL").ok(), writer)
 }
 use crate::fetcher::{Article, SourceConfig};
 use chrono::Utc;
@@ -227,7 +228,9 @@ async fn english_title(
 // --- Configuration Constants ---
 const HTTP_TIMEOUT_SECS: u64 = 60;
 const BRIEF_HTTP_TIMEOUT_SECS: u64 = 180;
-const BRIEF_MODEL: &str = "gpt-6.3-astra";
+const BRIEF_MODEL: &str = "claude-opus-5-6";
+/// Writes the brief when `BRIEF_MODEL` cannot.
+const BRIEF_FALLBACK_MODEL: &str = "gpt-6.3-astra";
 const MAX_ARTICLE_CHARS: usize = 50_000;
 /// Minimum extracted content length to attempt summarization.
 /// Pages below this threshold are likely JS-rendered SPAs or paywalled.
@@ -287,7 +290,8 @@ fn build_recent_picks_context(manifest: &[ManifestEntry], max_days: usize) -> Op
     Some(context)
 }
 
-/// API keys the pipeline needs: Claude writes the brief, OpenAI judges it.
+/// API keys the pipeline needs: Claude writes the brief, OpenAI judges it and
+/// is the fallback writer.
 /// Gemini is optional and unused by the daily run; when present it is only
 /// exercised by `--smoke`.
 #[derive(Debug, Clone, PartialEq)]
@@ -374,7 +378,7 @@ async fn run_smoke(
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // The shadow model, if configured, is checked too so a bad SHADOW_MODEL id
     // fails the deploy gate instead of surfacing as a nightly warn.
-    let shadow = shadow_model();
+    let shadow = shadow_model(BRIEF_MODEL);
     let checks = [
         (LlmProvider::Claude, keys.claude.as_str()),
         (LlmProvider::OpenAI, keys.openai.as_str()),
@@ -397,13 +401,15 @@ async fn run_smoke(
     }
 
     // Brief checks go through the schema-constrained path the nightly run uses.
-    match call_brief(keys, BRIEF_MODEL, SMOKE_BRIEF_PROMPT.to_string()).await {
-        Ok(brief) => {
-            info!(model = BRIEF_MODEL, key_idea = %brief.value.key_idea, "Production brief smoke check passed")
-        }
-        Err(e) => {
-            error!(model = BRIEF_MODEL, error = %e, "Production brief smoke check FAILED");
-            failures.push(format!("brief({}): {}", BRIEF_MODEL, e));
+    for model in [BRIEF_MODEL, BRIEF_FALLBACK_MODEL] {
+        match call_brief(keys, model, SMOKE_BRIEF_PROMPT.to_string()).await {
+            Ok(brief) => {
+                info!(model, key_idea = %brief.value.key_idea, "Production brief smoke check passed")
+            }
+            Err(e) => {
+                error!(model, error = %e, "Production brief smoke check FAILED");
+                failures.push(format!("brief({}): {}", model, e));
+            }
         }
     }
 
@@ -458,30 +464,51 @@ async fn run_smoke(
 
 /// Re-request the brief when the reply does not match the schema (truncated
 /// or malformed output). Transport errors are already retried inside
-/// `call_llm_typed`, so any other `Err` fails immediately.
+/// `call_llm_typed`, so any other `Err` fails immediately. Errors come back
+/// unchanged, so the caller can tell which ones another model may fix.
 async fn generate_insight_brief<F, Fut>(
     attempts: usize,
     mut call: F,
-) -> Result<Typed<InsightBrief>, String>
+) -> Result<Typed<InsightBrief>, Box<dyn std::error::Error + Send + Sync>>
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<
         Output = Result<Typed<InsightBrief>, Box<dyn std::error::Error + Send + Sync>>,
     >,
 {
-    for attempt in 1..=attempts {
+    let mut attempt = 1;
+    loop {
         match call().await {
-            Ok(brief) => return Ok(brief),
-            Err(e) if is_schema_mismatch(e.as_ref()) => {
-                warn!(attempt, attempts, error = %e, "V3 response is not a valid Insight Brief")
+            Err(e) if is_schema_mismatch(e.as_ref()) && attempt < attempts => {
+                warn!(attempt, attempts, error = %e, "V3 response is not a valid Insight Brief");
+                attempt += 1;
             }
-            Err(e) => return Err(format!("V3 Insight Brief generation failed: {}", e)),
+            result => return result,
         }
     }
-    Err(format!(
-        "V3 response is not a valid Insight Brief after {} attempts (reply did not match schema)",
-        attempts
-    ))
+}
+
+/// Write the brief with `BRIEF_MODEL`. The fallback model takes over when Claude
+/// refuses, stays unavailable, or never matches the schema. Returns the brief
+/// and the model that wrote it. Config errors (auth, bad request) are not masked.
+async fn write_brief(
+    keys: &ApiKeys,
+    prompt: &str,
+) -> Result<(Typed<InsightBrief>, &'static str), Box<dyn std::error::Error + Send + Sync>> {
+    let write = async |model: &str| {
+        generate_insight_brief(BRIEF_PARSE_ATTEMPTS, || {
+            call_brief(keys, model, prompt.to_string())
+        })
+        .await
+    };
+    match write(BRIEF_MODEL).await {
+        Ok(brief) => Ok((brief, BRIEF_MODEL)),
+        Err(e) if is_schema_mismatch(e.as_ref()) || can_fall_back(e.as_ref()) => {
+            warn!(error = %e, fallback = BRIEF_FALLBACK_MODEL, "Brief writer failed, using the fallback model");
+            Ok((write(BRIEF_FALLBACK_MODEL).await?, BRIEF_FALLBACK_MODEL))
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// Truncate text to the manifest snippet length, marking the cut.
@@ -799,14 +826,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let title = english_title(&http_client, &keys, &best_article.title).await?;
 
     // --- V3 Insight Brief ---
-    // The brief is the run's only product: a failure here (after call_llm's
-    // transient-error retries) fails the run.
+    // The brief is the run's only product: a failure here (after retries and
+    // the fallback model) fails the run.
     info!("Generating V3 Insight Brief");
     let v3_prompt = prompts::summary_prompt(&best_article.source, &title, &truncated_text);
-    let brief = generate_insight_brief(BRIEF_PARSE_ATTEMPTS, || {
-        call_brief(&keys, BRIEF_MODEL, v3_prompt.clone())
-    })
-    .await?;
+    let (brief, writer) = write_brief(&keys, &v3_prompt)
+        .await
+        .map_err(|e| format!("V3 Insight Brief generation failed: {}", e))?;
 
     let object_path = format!("summaries/v3/{}.json", today);
     gcs_client
@@ -828,7 +854,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         title: title.clone(),
         summary_snippet: manifest_snippet(&brief.value.key_idea),
         original_url: Some(best_article.url.clone()),
-        model: Some(BRIEF_MODEL.to_string()),
+        model: Some(writer.to_string()),
         selected_by: Some(selector.model_name().to_string()),
         prompt_version: Some(prompts::PROMPT_VERSION.to_string()),
         eval_score: None,
@@ -838,7 +864,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     // Shadow lane: same prompt, candidate model; never enters the manifest.
     let mut shadow_v3_json: Option<String> = None;
-    if let Some(shadow) = shadow_model() {
+    if let Some(shadow) = shadow_model(writer) {
         let shadow_prompt = prompts::summary_prompt(&best_article.source, &title, &truncated_text);
         match call_brief(&keys, &shadow, shadow_prompt).await {
             Ok(shadow_brief) => {
@@ -866,7 +892,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     }
 
     // --- Eval ---
-    // The judge shares the production model; review pairwise results for self-preference.
+    // The judge shares the shadow model; review pairwise results for self-preference.
     info!(provider = "openai", "Starting eval stage");
     let v3_eval_prompt = String::from(
         "You are evaluating Insight Brief summaries for experienced software engineers (systems programming, Python, AI and agentic engineering, data, platforms).\n\n\
@@ -1336,12 +1362,11 @@ mod tests {
     #[test]
     fn test_shadow_model_reads_env() {
         // Pure precedence check via the helper's inner fn.
-        assert_eq!(
-            shadow_model_from(Some("claude-opus-5-6".to_string())),
-            Some("claude-opus-5-6".to_string())
-        );
-        assert_eq!(shadow_model_from(Some(String::new())), None); // empty = off
-        assert_eq!(shadow_model_from(None), None);
+        let shadow = |env: Option<&str>| shadow_model_from(env.map(String::from), "writer");
+        assert_eq!(shadow(Some("other")), Some("other".to_string()));
+        assert_eq!(shadow(Some("")), None); // empty = off
+        assert_eq!(shadow(None), None);
+        assert_eq!(shadow(Some("writer")), None, "compared with itself");
     }
 
     // --- Startup credentials ---
@@ -1467,8 +1492,7 @@ mod tests {
             Scripted::Mismatch,
         ]);
         let err = generate_insight_brief(3, call).await.unwrap_err();
-        assert!(err.contains("not a valid Insight Brief"), "{err}");
-        assert!(err.contains("3 attempts"), "{err}");
+        assert!(is_schema_mismatch(err.as_ref()), "{err}");
         assert_eq!(calls.get(), 3);
     }
 
@@ -1479,9 +1503,78 @@ mod tests {
             Scripted::Brief("Idea"),
         ]);
         let err = generate_insight_brief(3, call).await.unwrap_err();
-        assert!(err.contains("generation failed"), "{err}");
-        assert!(err.contains("401"), "{err}");
+        assert!(err.to_string().contains("401"), "{err}");
         assert_eq!(calls.get(), 1);
+    }
+
+    /// The cause of a network failure is in the error type, not in its text.
+    #[tokio::test]
+    async fn test_generate_insight_brief_keeps_network_errors_eligible_for_fallback() {
+        let call = || async {
+            let failed = reqwest::get("http://127.0.0.1:1").await;
+            Err(failed.expect_err("port 1 is closed").into())
+        };
+        let err = generate_insight_brief(3, call).await.unwrap_err();
+        assert!(can_fall_back(err.as_ref()), "{err}");
+    }
+
+    // --- Brief writer and its fallback ---
+
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn test_brief_is_written_by_claude() {
+        let llms = MockLlms::start().await;
+        llms.claude(claude_text(&smoke_brief_json())).await;
+
+        let (brief, model) = write_brief(&test_keys(), "article").await.unwrap();
+
+        assert_eq!(
+            (brief.value.key_idea.as_str(), model),
+            ("OK", "claude-opus-5-6")
+        );
+        assert_eq!(llms.requests_to("/chat/completions").await, 0);
+    }
+
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn test_brief_falls_back_to_openai_when_claude_refuses() {
+        let llms = MockLlms::start().await;
+        llms.claude(claude_refusal()).await;
+        llms.openai(openai_text(&smoke_brief_json())).await;
+
+        let (brief, model) = write_brief(&test_keys(), "article").await.unwrap();
+
+        assert_eq!(
+            (brief.value.key_idea.as_str(), model),
+            ("OK", "gpt-6.3-astra")
+        );
+        assert_eq!(llms.requests_to("/messages").await, 1, "refusal retried");
+    }
+
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn test_brief_falls_back_to_openai_when_claude_never_matches_the_schema() {
+        let llms = MockLlms::start().await;
+        llms.claude(claude_text("not a brief")).await;
+        llms.openai(openai_text(&smoke_brief_json())).await;
+
+        let (_, model) = write_brief(&test_keys(), "article").await.unwrap();
+
+        assert_eq!(model, "gpt-6.3-astra");
+        assert_eq!(llms.requests_to("/messages").await, 3);
+    }
+
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn test_brief_fails_on_claude_config_error() {
+        let llms = MockLlms::start().await;
+        llms.claude(wiremock::ResponseTemplate::new(401)).await;
+        llms.openai(openai_text(&smoke_brief_json())).await;
+
+        let result = write_brief(&test_keys(), "article").await;
+
+        assert!(result.is_err(), "a bad key must not be masked by OpenAI");
+        assert_eq!(llms.requests_to("/chat/completions").await, 0);
     }
 
     #[test]
@@ -1893,7 +1986,7 @@ mod tests {
         unsafe {
             std::env::set_var("CLAUDE_BASE_URL", mock_server.uri());
             std::env::set_var("OPENAI_BASE_URL", mock_server.uri());
-            std::env::set_var("SHADOW_MODEL", "claude-opus-5-6");
+            std::env::set_var("SHADOW_MODEL", "gpt-6.3-astra");
         }
 
         let result = run_smoke(
@@ -1916,7 +2009,7 @@ mod tests {
     }
     #[tokio::test]
     #[serial]
-    async fn test_astra_production_uses_high_even_without_shadow() {
+    async fn test_run_smoke_checks_writer_and_fallback_with_production_settings() {
         use wiremock::matchers::{method, path};
         use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -1943,7 +2036,7 @@ mod tests {
         assert!(result.is_ok(), "{result:?}");
 
         let requests = server.received_requests().await.unwrap();
-        assert_eq!(requests.len(), 3);
+        assert_eq!(requests.len(), 4);
         let bodies: Vec<serde_json::Value> = requests
             .iter()
             .map(|r| serde_json::from_slice(&r.body).unwrap())
@@ -1952,25 +2045,25 @@ mod tests {
         assert_eq!(bodies[0]["model"], llm_client::DEFAULT_CLAUDE_MODEL);
         assert_eq!(requests[1].url.path(), "/chat/completions");
         assert!(bodies[1].get("reasoning_effort").is_none());
-        assert_eq!(requests[2].url.path(), "/chat/completions");
+        assert!(bodies[1].get("response_format").is_none());
+        // Brief checks use the production schema path.
+        assert_eq!(requests[2].url.path(), "/messages");
+        assert_eq!(bodies[2]["model"], "claude-opus-5-6");
+        assert_eq!(bodies[2]["max_tokens"], 16000);
+        assert_eq!(bodies[2]["output_config"]["effort"], "high");
+        assert_eq!(bodies[2]["output_config"]["format"]["type"], "json_schema");
+        assert_eq!(requests[3].url.path(), "/chat/completions");
         assert_eq!(
-            requests[2]
-                .headers
-                .get("authorization")
-                .unwrap()
-                .to_str()
-                .unwrap(),
+            requests[3].headers["authorization"],
             "Bearer test-openai-key"
         );
-        assert_eq!(bodies[2]["model"], "gpt-6.3-astra");
-        assert_eq!(bodies[2]["reasoning_effort"], "high");
-        assert_eq!(bodies[2]["max_completion_tokens"], 16000);
-        assert!(bodies[2].get("temperature").is_none());
-        // The brief check uses the production schema path.
-        let schema = &bodies[2]["response_format"]["json_schema"];
+        assert_eq!(bodies[3]["model"], "gpt-6.3-astra");
+        assert_eq!(bodies[3]["reasoning_effort"], "high");
+        assert_eq!(bodies[3]["max_completion_tokens"], 16000);
+        assert!(bodies[3].get("temperature").is_none());
+        let schema = &bodies[3]["response_format"]["json_schema"];
         assert_eq!(schema["name"], "InsightBrief");
         assert_eq!(schema["strict"], true);
         assert_eq!(schema["schema"]["additionalProperties"], false);
-        assert!(bodies[1].get("response_format").is_none());
     }
 }
